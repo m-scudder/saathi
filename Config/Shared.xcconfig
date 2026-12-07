@@ -1,0 +1,12 @@
+// Saathi — shared build settings for both targets.
+//
+// Change these before building for a device:
+//   SAATHI_BUNDLE_ID_PREFIX  a reverse-DNS prefix you own (e.g. com.yourname)
+//   DEVELOPMENT_TEAM         your 10-character Apple team ID (Xcode › Settings › Accounts)
+//
+// The iOS app becomes $(SAATHI_BUNDLE_ID_PREFIX).saathi and the Watch app
+// $(SAATHI_BUNDLE_ID_PREFIX).saathi.watchkitapp (the Watch app's bundle id must
+// be prefixed by the iOS app's for it to be embedded and installed).
+
+SAATHI_BUNDLE_ID_PREFIX = com.example
+DEVELOPMENT_TEAM =
