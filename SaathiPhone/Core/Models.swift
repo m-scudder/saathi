@@ -21,6 +21,9 @@ final class Chunk {
     /// Path relative to Documents (e.g. "chunks/2026-12-07/<id>.m4a"); nil for silent chunks.
     var relativePath: String?
     var receivedAt: Date
+    /// nil/"pending" = waiting for transcription, "done", "empty" (no speech
+    /// recognised), "failed: <reason>". Optional so existing stores migrate.
+    var transcriptState: String?
 
     init(meta: ChunkMetadata, relativePath: String?, receivedAt: Date = Date()) {
         chunkId = meta.chunkId
@@ -102,4 +105,63 @@ final class RecordingSession {
     }
 
     var span: SessionSpan { SessionSpan(sessionId: sessionId, start: startedAt, end: endedAt) }
+}
+
+/// One recognised utterance (a line of transcript) inside a chunk.
+@Model
+final class TranscriptSegment {
+    /// "<chunkId>-<index>"; re-transcribing a chunk replaces its segments.
+    @Attribute(.unique) var key: String
+    var chunkId: UUID
+    var dayKey: String
+    var startedAt: Date
+    var endedAt: Date
+    /// Seconds from the start of the chunk file (for playback).
+    var offsetInChunk: Double
+    var text: String
+    /// Locale or engine that produced it, e.g. "hi-IN", "cloud:whisper-1".
+    var source: String
+    var confidence: Double
+
+    init(chunk: Chunk, index: Int, line: TranscriptLine) {
+        key = "\(chunk.chunkId.uuidString)-\(index)"
+        chunkId = chunk.chunkId
+        startedAt = chunk.startedAt.addingTimeInterval(line.offset)
+        endedAt = chunk.startedAt.addingTimeInterval(line.offset + line.duration)
+        dayKey = DayKey.string(for: chunk.startedAt.addingTimeInterval(line.offset))
+        offsetInChunk = line.offset
+        text = line.text
+        source = line.source
+        confidence = line.confidence
+    }
+}
+
+/// Claude's structured digest of one day, stored as JSON.
+@Model
+final class DayDigestRecord {
+    @Attribute(.unique) var dayKey: String
+    var generatedAt: Date
+    /// End time of the last transcript line the digest saw.
+    var coveredThrough: Date
+    var segmentCount: Int
+    var model: String
+    var payload: Data
+
+    init(dayKey: String, digest: DayDigest, coveredThrough: Date, segmentCount: Int, model: String) {
+        self.dayKey = dayKey
+        generatedAt = Date()
+        self.coveredThrough = coveredThrough
+        self.segmentCount = segmentCount
+        self.model = model
+        payload = (try? JSONEncoder().encode(digest)) ?? Data()
+    }
+
+    var digest: DayDigest? { try? JSONDecoder().decode(DayDigest.self, from: payload) }
+}
+
+/// Every model type, for the container and for previews.
+enum SaathiSchema {
+    static var models: [any PersistentModel.Type] { [
+        Chunk.self, TelemetrySample.self, RecordingSession.self, TranscriptSegment.self, DayDigestRecord.self,
+    ] }
 }

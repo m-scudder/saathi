@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<!-- Merged with the Info.plist Xcode generates from INFOPLIST_KEY_* build settings. -->
+	<!-- Overnight transcription and summaries run as a BGProcessingTask while charging. -->
+	<key>BGTaskSchedulerPermittedIdentifiers</key>
+	<array>
+		<string>app.saathi.process</string>
+	</array>
+	<key>UIBackgroundModes</key>
+	<array>
+		<string>processing</string>
+	</array>
+	<!-- saathi://moment/2026-12-07T14:05 opens a moment of the day (used by citations in Ask). -->
+	<key>CFBundleURLTypes</key>
+	<array>
+		<dict>
+			<key>CFBundleURLName</key>
+			<string>app.saathi.links</string>
+			<key>CFBundleURLSchemes</key>
+			<array>
+				<string>saathi</string>
+			</array>
+		</dict>
+	</array>
+</dict>
+</plist>

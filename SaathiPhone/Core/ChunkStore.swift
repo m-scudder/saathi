@@ -14,12 +14,14 @@ final class ChunkStore {
     private(set) var lastReceivedAt: Date?
 
     @ObservationIgnored private var receiver: PhoneReceiver?
+    /// Called after a chunk with audio is stored (starts transcription).
+    @ObservationIgnored var onNewAudio: (@MainActor () -> Void)?
 
     private var context: ModelContext { container.mainContext }
 
     init() {
         do {
-            container = try ModelContainer(for: Chunk.self, TelemetrySample.self, RecordingSession.self)
+            container = try ModelContainer(for: Schema(SaathiSchema.models))
         } catch {
             fatalError("SwiftData container failed: \(error)")
         }
@@ -37,9 +39,11 @@ final class ChunkStore {
     }
 
     func ingest(_ item: Incoming) {
+        var hasNewAudio = false
         switch item {
         case .chunk(let meta, let path):
             insertChunk(meta, relativePath: path)
+            hasNewAudio = true
         case .silentChunk(let meta):
             insertChunk(meta, relativePath: nil)
         case .sessionEvent(let event):
@@ -52,6 +56,7 @@ final class ChunkStore {
         } catch {
             Log.store.error("Save failed: \(error.localizedDescription, privacy: .public)")
         }
+        if hasNewAudio { onNewAudio?() }
     }
 
     private func insertChunk(_ meta: ChunkMetadata, relativePath: String?) {

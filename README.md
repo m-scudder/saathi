@@ -1,19 +1,20 @@
-# Saathi — Milestone 1: all-day Watch recorder
+# Saathi — your day, remembered
 
-A personal watchOS recorder with an iOS companion. Milestone 1 answers two questions:
+A personal all-day voice recorder for Apple Watch, with an iPhone app that transcribes the audio, summarizes each day with Claude, and lets you search and ask about anything you heard.
 
-1. **How many hours a day can the Watch record?**
-2. **How much battery does recording use per hour?**
-
-There is no transcription, backend or AI yet.
+- **Milestone 1: Watch recorder + battery telemetry.** How many hours a day can the Watch record, and at what battery cost per hour?
+- **Milestone 2: iPhone app.** Transcription (Hindi, English, Hinglish), daily summaries with to-dos, full-text search, and an "Ask" chat over all your days. Every answer links to the exact moment, and you can play the audio from there.
 
 ```
 Saathi.xcodeproj           iOS app "Saathi" + watchOS app "SaathiWatch" (embedded)
 RecorderCore/              Swift package shared by both: constants, wire format, analysis (+ unit tests)
 SaathiWatch/               Watch app: WatchRecorder, ChunkWriter, TransferQueue, TelemetryLogger, UI
-SaathiPhone/               iPhone app: receiver, SwiftData store, Today / Days / Battery screens, export
+SaathiPhone/Core/          receiver, SwiftData models + store, settings, Keychain, audio player, background tasks, export
+SaathiPhone/Intelligence/  transcription engines + queue, Claude client, day digests, Ask (tool-use agent)
+SaathiPhone/Views/         Today feed, transcript, Search, Ask, Watch & battery, Settings, onboarding
 Config/Shared.xcconfig     bundle-id prefix + team id (edit this first)
 Config/SaathiWatch-Info.plist   WKApplication + UIBackgroundModes=audio
+Config/SaathiPhone-Info.plist   BGTaskScheduler id + UIBackgroundModes=processing + saathi:// URL scheme
 tools/generate_pbxproj.py  regenerates the project file if targets/settings change
 ```
 
@@ -30,10 +31,15 @@ Requirements: Xcode 16 or later, an iPhone on iOS 17+ paired with an Apple Watch
 3. Enable Developer Mode on both iPhone and Watch (Settings › Privacy & Security › Developer Mode).
 4. Select the **Saathi** scheme with your iPhone as the destination and press Run. This installs the iOS app with the Watch app embedded. If the Watch app doesn't appear, open the Watch app on the iPhone and install Saathi under *Available Apps*. Alternatively, run the **SaathiWatch** scheme with the Watch as the destination.
 5. On the Watch, open Saathi and tap **Start**. Allow the microphone and notifications prompts.
+6. On the iPhone, go through the welcome screens:
+   - Allow **Speech Recognition**.
+   - Optionally paste an **Anthropic API key**. Create one at console.anthropic.com › API keys. You can add it later in Settings (gear icon on Today).
+7. **Hindi on-device:** iOS needs the language installed for on-device recognition. Add Hindi under Settings › General › Keyboard › Keyboards (and enable Dictation). If Hindi isn't available on-device, the "Hindi + English (auto)" setting falls back to English only. You can also turn off "Keep audio on this iPhone" to let Apple's servers recognize it.
 
 Already configured in the project (no manual steps):
 - Watch target: Background Modes → Audio (`UIBackgroundModes = [audio]` in `Config/SaathiWatch-Info.plist`).
-- `NSMicrophoneUsageDescription` on both targets.
+- `NSMicrophoneUsageDescription` on both targets, and `NSSpeechRecognitionUsageDescription` on the iPhone.
+- iPhone: background processing task `app.saathi.process` for overnight transcription and summaries. App icon and accent color in `Assets.xcassets` (both targets).
 - The iPhone app has Files sharing enabled, so chunks are also visible in Files › On My iPhone › Saathi.
 
 Unit tests for the shared logic (silence accumulator, wire format, gap detection, drain rates) run on a Mac:
@@ -60,13 +66,67 @@ cd RecorderCore && swift test
 
 ### iPhone
 - **PhoneReceiver** (the `WCSessionDelegate`) moves each received file into `Documents/chunks/YYYY-MM-DD/<chunkId>.m4a` before the delegate method returns. **ChunkStore** then writes `Chunk`, `RecordingSession` and `TelemetrySample` records to SwiftData. WatchConnectivity is activated in `App.init`, so background launches for transfers are handled too.
-- **Today:** shows hours recorded, kept (non-silent) time, silent chunks dropped, gaps, the last chunk received, drain while recording and while idle, a projected time from full to empty, sessions with their stop reasons, and Watch link status. A gap is a period of more than 10 minutes with no chunk while a session was active. Silent chunks count as covered time.
+- **Watch tab** (milestone-1 "Today"): shows hours recorded, kept (non-silent) time, silent chunks dropped, gaps, the last chunk received, drain while recording and while idle, a projected time from full to empty, sessions with their stop reasons, and Watch link status. A gap is a period of more than 10 minutes with no chunk while a session was active. Silent chunks count as covered time.
 - **Days:** lists each day. A day's chunk list has `AVAudioPlayer` playback.
 - **Battery:** a Swift Charts plot of Watch battery % over time, with recording sessions shaded and drain %/h while recording vs idle.
-- **Export** (the share button on Today or a day) zips `chunks/*.m4a`, `chunks.json`, `sessions.json`, `telemetry.json` and `summary.json` using `NSFileCoordinator`'s `.forUploading`, which zips a folder with no third-party code.
+- **Export** (the share button on the Watch tab, a day, or the Today ⋯ menu) zips `chunks/*.m4a`, `chunks.json`, `sessions.json`, `telemetry.json` and `summary.json` using `NSFileCoordinator`'s `.forUploading`, which zips a folder with no third-party code.
+
+### iPhone app (milestone 2)
+
+The app was designed after the layout of popular "AI memory" and meeting-notes apps: a day feed of conversation cards, a summary on top, to-dos, search, and a chat to ask questions.
+
+**Tabs**
+- **Today:** a date strip covering the last 3 weeks, with dots on recorded days. Below it:
+  - Hours captured and a live "Recording" pill.
+  - Transcription progress.
+  - Claude's **summary**: headline, overview, people, decisions.
+  - **To-dos & commitments**: tap one to jump to when it was said.
+  - **Conversation cards** with times, people and topics. Tap a card to open the transcript there; tap ▶︎ to play the audio.
+  - Before a summary exists, the transcript is grouped into "moments" at 5-minute silences.
+  - The ⋯ menu offers Update summary, Re-transcribe day, and Export (audio + transcript + summary as a zip).
+- **Transcript** (a sheet): every line with its time. Tap a line to play from there. The playing line is highlighted and followed. Includes Find-in-transcript and Share as text.
+- **Search:** full-text search across all days, grouped by day, with matches highlighted. Tap a result to open the transcript at that moment. "Ask Saathi about …" sends the query to Ask.
+- **Ask:** a chat with Claude about any of your days ("What did I promise Rahul?", "When did we talk about the flat?").
+  - Claude uses four tools that run locally on the phone: `list_days`, `get_day_digest`, `search_transcripts` and `get_transcript`.
+  - Only the lines Claude asks for are sent.
+  - Answers cite moments as `[YYYY-MM-DD HH:mm]`, which become tappable links that open the transcript and play the audio.
+- **Watch:** the milestone-1 screen (hours, gaps, drain, sessions, link status), with Battery chart and Recordings by day underneath.
+- **Mini player:** sits above the tab bar and plays straight through chunk boundaries, with ±15 s skip.
+
+**Transcription** (`Intelligence/TranscriptionQueue.swift`)
+- Each received chunk with audio is transcribed oldest-first and stored as `TranscriptSegment` lines (start/end time, text, confidence, engine). Silent chunks are skipped.
+- **Apple (default):**
+  - Uses `SFSpeechRecognizer`, on-device only by default.
+  - Audio is fed in 50-second windows, and lines are split at pauses longer than 1.2 s.
+  - Apple's recognizer handles one language at a time. **"Hindi + English (auto)"** runs both `hi-IN` and `en-IN` on every window and keeps the more confident result. This handles a day that switches languages, but not word-level code-mixing inside one sentence.
+- **Cloud (optional):** any OpenAI-compatible `/audio/transcriptions` endpoint (OpenAI `whisper-1`/`gpt-4o-transcribe`, Groq `whisper-large-v3`, a self-hosted Whisper server). Whisper-family models handle Hinglish much better. Audio leaves the phone.
+- It runs while the app is open. A `BGProcessingTask` also runs overnight while charging. Setting: "Only transcribe while charging".
+- Permission or key problems pause the queue with a banner instead of failing every chunk. Other failures mark the chunk failed. Use Settings › Retry failed transcriptions.
+
+**Summaries** (`Intelligence/DigestService.swift`)
+- Claude (Opus 5.5 by default; Sonnet 5.5 or Haiku 5.5 in Settings) reads the day's transcript text and returns a structured JSON digest: headline, overview, conversations with start/end times, action items with owner/due/time, decisions and people. A JSON schema enforces the format (structured outputs).
+- Automatic refresh rules:
+  - The first summary is made once there are 15 transcript lines.
+  - During the current day, it is refreshed at most every 90 minutes and only with 40+ new lines.
+  - A past day is refreshed once after new lines arrive.
+  - Overnight, yesterday's summary is finalized.
+- Days longer than ~350k characters are summarized in parts and merged.
+
+**Claude API** (`Intelligence/ClaudeClient.swift`)
+- Plain `URLSession` against the Messages API. There is no official Swift SDK.
+- Always streams. Uses server-side fallback (`fallbacks: "default"`) and explicit `effort: medium`.
+- The tool loop echoes assistant content (thinking, tool_use) back unchanged and keeps the history append-only.
+- The API key is stored in the Keychain (this device only).
+
+**Costs** (your own Anthropic account): a full day of speech is roughly 50k–200k input tokens. That is about **$0.30–$1.50 per day with Opus 5.5**, a few times less with Sonnet 5.5, and much less with Haiku 5.5. Asking a question usually costs a few cents. Apple on-device transcription is free.
+
+**Privacy:**
+- Audio stays on your Watch and iPhone, unless you pick the cloud transcription engine or turn off "Keep audio on this iPhone".
+- Only transcript text goes to Claude, and only for summaries and questions.
+- There is no backend.
 
 ### Logging
-Everything goes through `os.Logger`. Subsystems are `app.saathi.watch` and `app.saathi.phone`. Watch categories are `recorder`, `chunk-writer`, `transfer`, `telemetry` and `alerts`; phone categories are `receiver`, `store`, `playback` and `export`. Every state transition (`State idle -> starting`, …), interruption (type, raw reason, shouldResume), route change (reason and inputs), chunk open/close and transfer is logged. To view logs, open Console.app on a Mac with the Watch or iPhone selected and filter with `subsystem:app.saathi`.
+Everything goes through `os.Logger`. Subsystems are `app.saathi.watch` and `app.saathi.phone`. Watch categories are `recorder`, `chunk-writer`, `transfer`, `telemetry` and `alerts`; phone categories are `receiver`, `store`, `playback`, `export`, `transcription`, `claude`, `digest`, `ask` and `background`. Every state transition (`State idle -> starting`, …), interruption (type, raw reason, shouldResume), route change (reason and inputs), chunk open/close and transfer is logged. To view logs, open Console.app on a Mac with the Watch or iPhone selected and filter with `subsystem:app.saathi`.
 
 ## Running a full-day test
 
@@ -104,7 +164,9 @@ Storage: 24 kbps is about 10.8 MB per recorded hour on the Watch while chunks wa
 - **Gaps in a running session:** the last `chunkDuration` before "now" isn't counted, because the in-progress chunk hasn't arrived yet.
 - **Drain attribution:** the time between two telemetry lines is attributed to the state in the earlier line. Pairs where the battery rose (charging) or that are more than 24 h apart are ignored.
 - **Route changes stop recording** only when the engine is no longer running or the reason is `noSuitableRouteForCategory`. Other route changes, such as AirPods connecting, are logged and recording continues. The `.record` category without Bluetooth options keeps the built-in mic.
-- **No app icons or asset catalogs** (personal use). Xcode will warn about the missing icon.
+- **App icon:** a generated 1024 px single-size icon (Xcode 15+ derives the other sizes).
+- **SwiftData migration:** milestone-2 models (`TranscriptSegment`, `DayDigestRecord`) and the optional `Chunk.transcriptState` are additive, so existing milestone-1 stores migrate automatically.
+- **Speakers aren't identified.** Apple's recognizer has no diarization; Claude infers who's who from context where it can.
 
 ## Not verified (needs a physical device and Xcode)
 
@@ -125,5 +187,12 @@ This milestone was written without a Mac. Nothing here has been compiled or run,
   - That iOS wakes the companion app in the background to receive files.
 - **Battery:** the real `batteryLevel` granularity on current Watch hardware.
 - **Export:** that zip export via `NSFileCoordinator(.forUploading)` produces a `.zip` the share sheet accepts.
+- **Milestone 2 (iPhone app):**
+  - Swift 6 compilation of the new files: `ClaudeClient`, `AskEngine`, the SwiftUI views (`@Query` inits with `#Predicate`, `@Bindable` inside `body`, `AttributedString` highlighting).
+  - That `SFSpeechRecognizer` with `requiresOnDeviceRecognition` supports `hi-IN` on your iPhone, and how well "auto" picks the right language for Hinglish.
+  - The speech error codes treated as "no speech" (203, 1110, 301).
+  - That speech recognition keeps working inside the overnight `BGProcessingTask`, and that iOS actually grants the task (it decides when, usually while charging and idle).
+  - The quality of the Claude digests on real, noisy Hinglish transcripts, and the cost per day.
+  - SwiftData search performance with `localizedStandardContains` over months of transcript lines (fine for weeks; may need an FTS index later).
 
 Please report back the two numbers and anything from this list that failed. The fixes will be quick once the compiler or device tells us what broke.

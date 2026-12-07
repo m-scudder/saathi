@@ -2,7 +2,8 @@ import RecorderCore
 import SwiftData
 import SwiftUI
 
-struct TodayView: View {
+/// Watch link, recording health and battery: the milestone-1 numbers.
+struct DeviceView: View {
     @Environment(ChunkStore.self) private var store
     @Query private var chunks: [Chunk]
     @Query private var sessions: [RecordingSession]
@@ -68,13 +69,22 @@ struct TodayView: View {
                     }
                 }
 
+                Section("Details") {
+                    NavigationLink {
+                        BatteryView(dayKey: DayKey.string(for: Date()))
+                    } label: { Label("Battery chart", systemImage: "battery.75percent") }
+                    NavigationLink {
+                        DaysView()
+                    } label: { Label("Recordings by day", systemImage: "waveform") }
+                }
+
                 Section("Watch link") {
                     LabeledContent("Paired", value: store.link.isPaired ? "yes" : "no")
                     LabeledContent("Watch app installed", value: store.link.isWatchAppInstalled ? "yes" : "no")
                     LabeledContent("Session activated", value: store.link.activated ? "yes" : "no")
                 }
             }
-            .navigationTitle("Today")
+            .navigationTitle("Watch & battery")
             .toolbar {
                 if !summary.chunks.isEmpty {
                     ToolbarItem(placement: .topBarTrailing) {

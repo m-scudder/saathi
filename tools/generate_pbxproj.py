@@ -16,7 +16,7 @@ def oid(name):
 
 ID = {k: oid(k) for k in [
     "project", "mainGroup", "productsGroup", "configGroup",
-    "phoneGroup", "watchGroup", "corePkgRef", "xcconfigRef", "watchPlistRef",
+    "phoneGroup", "watchGroup", "corePkgRef", "xcconfigRef", "watchPlistRef", "phonePlistRef",
     "phoneProduct", "watchProduct",
     "phoneTarget", "watchTarget",
     "phoneSources", "phoneFrameworks", "phoneResources", "phoneEmbedWatch",
@@ -76,14 +76,19 @@ project_release = dict(project_common, **{
 })
 
 MIC = "Saathi records audio all day on your Apple Watch for your personal notes."
+SPEECH = "Saathi turns your recordings into text on this iPhone so you can read, search and ask about your day."
 
 phone = {
     "CODE_SIGN_STYLE": "Automatic",
     "CURRENT_PROJECT_VERSION": "1",
     "MARKETING_VERSION": "0.1",
+    "ASSETCATALOG_COMPILER_APPICON_NAME": "AppIcon",
+    "ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME": "AccentColor",
     "GENERATE_INFOPLIST_FILE": "YES",
+    "INFOPLIST_FILE": "Config/SaathiPhone-Info.plist",
     "INFOPLIST_KEY_CFBundleDisplayName": "Saathi",
     "INFOPLIST_KEY_NSMicrophoneUsageDescription": MIC,
+    "INFOPLIST_KEY_NSSpeechRecognitionUsageDescription": SPEECH,
     "INFOPLIST_KEY_UIApplicationSceneManifest_Generation": "YES",
     "INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents": "YES",
     "INFOPLIST_KEY_UILaunchScreen_Generation": "YES",
@@ -103,6 +108,8 @@ watch = {
     "CODE_SIGN_STYLE": "Automatic",
     "CURRENT_PROJECT_VERSION": "1",
     "MARKETING_VERSION": "0.1",
+    "ASSETCATALOG_COMPILER_APPICON_NAME": "AppIcon",
+    "ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME": "AccentColor",
     "GENERATE_INFOPLIST_FILE": "YES",
     "INFOPLIST_FILE": "Config/SaathiWatch-Info.plist",
     "INFOPLIST_KEY_CFBundleDisplayName": "Saathi",
@@ -169,6 +176,7 @@ text = f"""// !$*UTF8*$!
 		{I['watchProduct']} /* SaathiWatch.app */ = {{isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = SaathiWatch.app; sourceTree = BUILT_PRODUCTS_DIR; }};
 		{I['xcconfigRef']} /* Shared.xcconfig */ = {{isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Shared.xcconfig; sourceTree = "<group>"; }};
 		{I['watchPlistRef']} /* SaathiWatch-Info.plist */ = {{isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = "SaathiWatch-Info.plist"; sourceTree = "<group>"; }};
+		{I['phonePlistRef']} /* SaathiPhone-Info.plist */ = {{isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = "SaathiPhone-Info.plist"; sourceTree = "<group>"; }};
 		{I['corePkgRef']} /* RecorderCore */ = {{isa = PBXFileReference; lastKnownFileType = wrapper; path = RecorderCore; sourceTree = "<group>"; }};
 /* End PBXFileReference section */
 
@@ -213,6 +221,7 @@ text = f"""// !$*UTF8*$!
 			children = (
 				{I['xcconfigRef']} /* Shared.xcconfig */,
 				{I['watchPlistRef']} /* SaathiWatch-Info.plist */,
+				{I['phonePlistRef']} /* SaathiPhone-Info.plist */,
 			);
 			path = Config;
 			sourceTree = "<group>";

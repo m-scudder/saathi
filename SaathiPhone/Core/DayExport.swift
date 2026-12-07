@@ -14,6 +14,8 @@ import UniformTypeIdentifiers
 ///   sessions.json
 ///   telemetry.json            (that day's telemetry lines)
 ///   summary.json
+///   transcript.txt            ("[HH:mm:ss] text" lines, if transcribed)
+///   digest.json               (Claude's day summary, if generated)
 /// ```
 struct DayExport: Transferable, Sendable {
     struct SessionRecord: Codable, Sendable {
@@ -40,10 +42,12 @@ struct DayExport: Transferable, Sendable {
     let sessionsJSON: Data
     let telemetryJSON: Data
     let summaryJSON: Data
+    let transcriptText: Data
+    let digestJSON: Data?
 
     /// Snapshot of SwiftData values (must be taken on the main actor).
     @MainActor
-    static func make(summary: DaySummary) -> DayExport {
+    static func make(summary: DaySummary, transcript: [TranscriptSegment] = [], digest: DayDigest? = nil) -> DayExport {
         let encoder = WireCoding.encoder
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
         let sessions = summary.sessions.map {
@@ -65,7 +69,9 @@ struct DayExport: Transferable, Sendable {
             chunksJSON: (try? encoder.encode(summary.chunks.map(\.metadata))) ?? Data(),
             sessionsJSON: (try? encoder.encode(sessions)) ?? Data(),
             telemetryJSON: (try? encoder.encode(summary.samples.map(\.entry))) ?? Data(),
-            summaryJSON: (try? encoder.encode(info)) ?? Data()
+            summaryJSON: (try? encoder.encode(info)) ?? Data(),
+            transcriptText: Data(TranscriptFormatter.lines(transcript).joined(separator: "\n").utf8),
+            digestJSON: digest.flatMap { try? encoder.encode($0) }
         )
     }
 
@@ -95,6 +101,12 @@ struct DayExport: Transferable, Sendable {
         try sessionsJSON.write(to: folder.appendingPathComponent("sessions.json"))
         try telemetryJSON.write(to: folder.appendingPathComponent("telemetry.json"))
         try summaryJSON.write(to: folder.appendingPathComponent("summary.json"))
+        if !transcriptText.isEmpty {
+            try transcriptText.write(to: folder.appendingPathComponent("transcript.txt"))
+        }
+        if let digestJSON {
+            try digestJSON.write(to: folder.appendingPathComponent("digest.json"))
+        }
 
         let output = work.appendingPathComponent("saathi-\(dayKey).zip")
         var coordinatorError: NSError?

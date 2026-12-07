@@ -1,0 +1,147 @@
+import SwiftData
+import SwiftUI
+
+struct SettingsView: View {
+    @Environment(AppServices.self) private var services
+    @Environment(\.dismiss) private var dismiss
+    @State private var claudeKeyDraft = ""
+    @State private var cloudKeyDraft = ""
+    @State private var speechStatus = SpeechPermission.description
+    @Query private var segments: [TranscriptSegment]
+    @Query private var chunks: [Chunk]
+
+    var body: some View {
+        @Bindable var settings = services.settings
+        NavigationStack {
+            Form {
+                Section {
+                    keyRow(
+                        title: "Claude API key",
+                        isSet: settings.anthropicKey != nil,
+                        draft: $claudeKeyDraft,
+                        save: { settings.setKey(claudeKeyDraft, for: .anthropic); claudeKeyDraft = "" },
+                        clear: { settings.setKey(nil, for: .anthropic) }
+                    )
+                    Picker("Model", selection: $settings.claudeModel) {
+                        ForEach(AppSettings.ClaudeModel.allCases) { Text($0.title).tag($0) }
+                    }
+                    Toggle("Update summaries automatically", isOn: $settings.autoSummarize)
+                } header: {
+                    Text("Summaries & Ask")
+                } footer: {
+                    Text("Create a key at console.anthropic.com. Summaries send that day's transcript text (never audio) to Claude. A full day of speech costs roughly $0.30–$1.50 with Opus 5.5, less with Sonnet or Haiku. Automatic updates run at most every 90 minutes during the day and once overnight.")
+                }
+
+                Section {
+                    Picker("Engine", selection: $settings.transcriptionEngine) {
+                        ForEach(AppSettings.TranscriptionEngineKind.allCases) { Text($0.title).tag($0) }
+                    }
+                    if settings.transcriptionEngine == .appleOnDevice {
+                        Picker("Language", selection: $settings.speechLanguage) {
+                            ForEach(AppSettings.SpeechLanguage.allCases) { Text($0.title).tag($0) }
+                        }
+                        Toggle("Keep audio on this iPhone", isOn: $settings.requireOnDeviceSpeech)
+                        LabeledContent("Speech permission", value: speechStatus)
+                        if SpeechPermission.status == .notDetermined {
+                            Button("Allow speech recognition") {
+                                Task {
+                                    _ = await SpeechPermission.request()
+                                    speechStatus = SpeechPermission.description
+                                    services.transcription.retryFailed()
+                                }
+                            }
+                        }
+                    } else {
+                        TextField("API base URL", text: $settings.cloudBaseURL)
+                            .textInputAutocapitalization(.never)
+                            .autocorrectionDisabled()
+                            .keyboardType(.URL)
+                        TextField("Model", text: $settings.cloudModel)
+                            .textInputAutocapitalization(.never)
+                            .autocorrectionDisabled()
+                        keyRow(
+                            title: "API key",
+                            isSet: settings.cloudTranscriptionKey != nil,
+                            draft: $cloudKeyDraft,
+                            save: { settings.setKey(cloudKeyDraft, for: .cloudTranscription); cloudKeyDraft = "" },
+                            clear: { settings.setKey(nil, for: .cloudTranscription) }
+                        )
+                    }
+                    Toggle("Only transcribe while charging", isOn: $settings.transcribeOnlyWhileCharging)
+                } header: {
+                    Text("Transcription")
+                } footer: {
+                    Text(transcriptionFooter(settings))
+                }
+
+                Section("Maintenance") {
+                    LabeledContent("Transcript lines", value: "\(segments.count)")
+                    LabeledContent("Audio on iPhone", value: audioSize)
+                    LabeledContent("Failed chunks", value: "\(failedCount)")
+                    Button("Retry failed transcriptions") { services.transcription.retryFailed() }
+                        .disabled(failedCount == 0 && services.transcription.blockingError == nil)
+                    if let error = services.transcription.blockingError {
+                        Text(error).font(.caption).foregroundStyle(.orange)
+                    }
+                }
+
+                Section("About") {
+                    LabeledContent("Version", value: Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "—")
+                    Text("Audio stays on your devices. With the Apple engine and \"Keep audio on this iPhone\", transcription is fully on-device. Only transcript text is sent to Claude, and only for summaries and questions.")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                    Button("Show welcome screens again") {
+                        settings.hasCompletedOnboarding = false
+                        dismiss()
+                    }
+                }
+            }
+            .navigationTitle("Settings")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } }
+            }
+            .onDisappear { services.transcription.kick() }
+        }
+    }
+
+    private var failedCount: Int {
+        chunks.filter { $0.transcriptState?.hasPrefix("failed") == true }.count
+    }
+
+    private var audioSize: String {
+        let dir = PhoneStorage.documents.appendingPathComponent("chunks")
+        let files = FileManager.default.enumerator(at: dir, includingPropertiesForKeys: [.fileSizeKey])?.allObjects as? [URL] ?? []
+        let bytes = files.reduce(0) { $0 + ((try? $1.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0) }
+        return ByteCountFormatter.string(fromByteCount: Int64(bytes), countStyle: .file)
+    }
+
+    private func transcriptionFooter(_ settings: AppSettings) -> String {
+        switch settings.transcriptionEngine {
+        case .appleOnDevice:
+            "Apple's recognizer handles one language at a time. \"Hindi + English (auto)\" runs both and keeps the more confident result, which takes twice as long. For heavily mixed Hinglish, a Whisper-based cloud engine is usually more accurate."
+        case .cloud:
+            "Sends each 5-minute audio chunk to the service above (OpenAI-compatible /audio/transcriptions, e.g. OpenAI whisper-1 or Groq whisper-large-v3). Audio leaves your phone. Billed by that provider."
+        }
+    }
+
+    @ViewBuilder
+    private func keyRow(title: String, isSet: Bool, draft: Binding<String>, save: @escaping () -> Void, clear: @escaping () -> Void) -> some View {
+        if isSet {
+            HStack {
+                Label(title, systemImage: "checkmark.seal.fill").foregroundStyle(.green)
+                Spacer()
+                Button("Remove", role: .destructive, action: clear)
+            }
+        } else {
+            HStack {
+                SecureField(title, text: draft)
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
+                    .onSubmit(save)
+                Button("Save", action: save)
+                    .disabled(draft.wrappedValue.trimmingCharacters(in: .whitespaces).isEmpty)
+            }
+        }
+    }
+}

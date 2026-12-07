@@ -41,6 +41,7 @@
 		F4E06BDFE22D32A32441ABBE /* SaathiWatch.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = SaathiWatch.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		7514D8840598FE686EE1772A /* Shared.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Shared.xcconfig; sourceTree = "<group>"; };
 		41000D0545521877AD65705C /* SaathiWatch-Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = "SaathiWatch-Info.plist"; sourceTree = "<group>"; };
+		0C7F1CE72F53B6E9EB5554A2 /* SaathiPhone-Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = "SaathiPhone-Info.plist"; sourceTree = "<group>"; };
 		4773C3E36F8D8A11888B2F8D /* RecorderCore */ = {isa = PBXFileReference; lastKnownFileType = wrapper; path = RecorderCore; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
@@ -85,6 +86,7 @@
 			children = (
 				7514D8840598FE686EE1772A /* Shared.xcconfig */,
 				41000D0545521877AD65705C /* SaathiWatch-Info.plist */,
+				0C7F1CE72F53B6E9EB5554A2 /* SaathiPhone-Info.plist */,
 			);
 			path = Config;
 			sourceTree = "<group>";
@@ -286,12 +288,16 @@
 		E787D47349D126009C328EA9 /* Debug */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 1;
 				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = "Config/SaathiPhone-Info.plist";
 				INFOPLIST_KEY_CFBundleDisplayName = Saathi;
 				INFOPLIST_KEY_LSSupportsOpeningDocumentsInPlace = YES;
 				INFOPLIST_KEY_NSMicrophoneUsageDescription = "Saathi records audio all day on your Apple Watch for your personal notes.";
+				INFOPLIST_KEY_NSSpeechRecognitionUsageDescription = "Saathi turns your recordings into text on this iPhone so you can read, search and ask about your day.";
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
 				INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents = YES;
 				INFOPLIST_KEY_UIFileSharingEnabled = YES;
@@ -315,12 +321,16 @@
 		7756B457937693E41A9CC2E6 /* Release */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 1;
 				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = "Config/SaathiPhone-Info.plist";
 				INFOPLIST_KEY_CFBundleDisplayName = Saathi;
 				INFOPLIST_KEY_LSSupportsOpeningDocumentsInPlace = YES;
 				INFOPLIST_KEY_NSMicrophoneUsageDescription = "Saathi records audio all day on your Apple Watch for your personal notes.";
+				INFOPLIST_KEY_NSSpeechRecognitionUsageDescription = "Saathi turns your recordings into text on this iPhone so you can read, search and ask about your day.";
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
 				INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents = YES;
 				INFOPLIST_KEY_UIFileSharingEnabled = YES;
@@ -344,6 +354,8 @@
 		6FBD51DB18231ABFF2CDD9BA /* Debug */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 1;
 				GENERATE_INFOPLIST_FILE = YES;
@@ -371,6 +383,8 @@
 		BB715A6C1D164219EF385BF0 /* Release */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 1;
 				GENERATE_INFOPLIST_FILE = YES;
