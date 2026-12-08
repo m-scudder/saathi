@@ -27,7 +27,7 @@ Requirements: Xcode 16 or later, an iPhone on iOS 17+ paired with an Apple Watch
 1. Open `Config/Shared.xcconfig` and set:
    - `SAATHI_BUNDLE_ID_PREFIX` to something you own, e.g. `com.yourname`.
    - `DEVELOPMENT_TEAM` to your team ID (Xcode › Settings › Accounts › your team). You can also leave it empty and pick the team in *Signing & Capabilities* for both targets.
-2. Open `Saathi.xcodeproj`. Xcode resolves the local `RecorderCore` package automatically.
+2. Open `Saathi.xcodeproj`. Xcode resolves the local `RecorderCore` package and fetches [WhisperKit](https://github.com/argmaxinc/WhisperKit) (MIT) from GitHub automatically.
 3. Enable Developer Mode on both iPhone and Watch (Settings › Privacy & Security › Developer Mode).
 4. Select the **Saathi** scheme with your iPhone as the destination and press Run. This installs the iOS app with the Watch app embedded. If the Watch app doesn't appear, open the Watch app on the iPhone and install Saathi under *Available Apps*. Alternatively, run the **SaathiWatch** scheme with the Watch as the destination.
 5. On the Watch, open Saathi and tap **Start**. Allow the microphone and notifications prompts.
@@ -35,6 +35,7 @@ Requirements: Xcode 16 or later, an iPhone on iOS 17+ paired with an Apple Watch
    - Allow **Speech Recognition**.
    - Optionally paste an **Anthropic API key**. Create one at console.anthropic.com › API keys. You can add it later in Settings (gear icon on Today).
 7. **Hindi on-device:** iOS needs the language installed for on-device recognition. Add Hindi under Settings › General › Keyboard › Keyboards (and enable Dictation). If Hindi isn't available on-device, the "Hindi + English (auto)" setting falls back to English only. You can also turn off "Keep audio on this iPhone" to let Apple's servers recognize it.
+8. **Better Hinglish without an API key:** in Settings › Transcription, pick **Whisper (on this iPhone)** and tap **Download model** (one-time, about 500–650 MB; use Wi-Fi and keep the app open until it says Ready).
 
 Already configured in the project (no manual steps):
 - Watch target: Background Modes → Audio (`UIBackgroundModes = [audio]` in `Config/SaathiWatch-Info.plist`).
@@ -99,9 +100,15 @@ The app was designed after the layout of popular "AI memory" and meeting-notes a
   - Uses `SFSpeechRecognizer`, on-device only by default.
   - Audio is fed in 50-second windows, and lines are split at pauses longer than 1.2 s.
   - Apple's recognizer handles one language at a time. **"Hindi + English (auto)"** runs both `hi-IN` and `en-IN` on every window and keeps the more confident result. This handles a day that switches languages, but not word-level code-mixing inside one sentence.
+- **Whisper on this iPhone (optional, no API key):**
+  - Runs OpenAI's open-weight Whisper with [WhisperKit](https://github.com/argmaxinc/WhisperKit) on the Neural Engine (`Intelligence/WhisperOnDevice.swift`). Audio never leaves the phone.
+  - Models are Argmax's Core ML builds from Hugging Face (`argmaxinc/whisperkit-coreml`). "Best for this iPhone" picks **Large v3 Turbo** (`openai_whisper-large-v3-v20240930_626MB`) where WhisperKit's device table supports it, otherwise **Small**. Tiny/base and English-only models are never used because they handle Hindi poorly.
+  - The model is downloaded once to Application Support (excluded from backups), then loaded once so Core ML compiles it for the chip. After that, transcription works offline.
+  - Uses voice-activity chunking, Whisper's language detection (or a fixed `hi`/`en`) and the same Hinglish prompt as the cloud engine. Segments that look like silence (high no-speech probability and low confidence) are dropped.
+  - The model stays loaded while the queue drains and is released afterwards. Choosing this engine turns on "Only transcribe while charging", since it is heavy on battery.
 - **Cloud (optional):** any OpenAI-compatible `/audio/transcriptions` endpoint (OpenAI `whisper-1`/`gpt-4o-transcribe`, Groq `whisper-large-v3`, a self-hosted Whisper server). Whisper-family models handle Hinglish much better. Audio leaves the phone.
 - It runs while the app is open. A `BGProcessingTask` also runs overnight while charging. Setting: "Only transcribe while charging".
-- Permission or key problems pause the queue with a banner instead of failing every chunk. Other failures mark the chunk failed. Use Settings › Retry failed transcriptions.
+- Permission, key or missing-model problems pause the queue with a banner instead of failing every chunk. Other failures mark the chunk failed. Use Settings › Retry failed transcriptions.
 
 **Summaries** (`Intelligence/DigestService.swift`)
 - Claude (Opus 5.5 by default; Sonnet 5.5 or Haiku 5.5 in Settings) reads the day's transcript text and returns a structured JSON digest: headline, overview, conversations with start/end times, action items with owner/due/time, decisions and people. A JSON schema enforces the format (structured outputs).

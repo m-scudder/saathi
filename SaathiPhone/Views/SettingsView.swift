@@ -51,6 +51,14 @@ struct SettingsView: View {
                                 }
                             }
                         }
+                    } else if settings.transcriptionEngine == .whisperOnDevice {
+                        Picker("Language", selection: $settings.speechLanguage) {
+                            ForEach(AppSettings.SpeechLanguage.allCases) { Text($0.title).tag($0) }
+                        }
+                        Picker("Model", selection: $settings.whisperModel) {
+                            ForEach(WhisperModelChoice.allCases) { Text($0.title).tag($0) }
+                        }
+                        whisperModelRow(variant: settings.whisperModel.variant)
                     } else {
                         TextField("API base URL", text: $settings.cloudBaseURL)
                             .textInputAutocapitalization(.never)
@@ -87,7 +95,7 @@ struct SettingsView: View {
 
                 Section("About") {
                     LabeledContent("Version", value: Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "—")
-                    Text("Audio stays on your devices. With the Apple engine and \"Keep audio on this iPhone\", transcription is fully on-device. Only transcript text is sent to Claude, and only for summaries and questions.")
+                    Text("Audio stays on your devices. With the Whisper engine, or the Apple engine with \"Keep audio on this iPhone\", transcription is fully on-device. Only transcript text is sent to Claude, and only for summaries and questions.")
                         .font(.footnote)
                         .foregroundStyle(.secondary)
                     Button("Show welcome screens again") {
@@ -120,8 +128,43 @@ struct SettingsView: View {
         switch settings.transcriptionEngine {
         case .appleOnDevice:
             "Apple's recognizer handles one language at a time. \"Hindi + English (auto)\" runs both and keeps the more confident result, which takes twice as long. For heavily mixed Hinglish, a Whisper-based cloud engine is usually more accurate."
+        case .whisperOnDevice:
+            "Runs OpenAI's open Whisper model on this iPhone: no API key, and audio never leaves the phone. Handles Hinglish much better than Apple's recognizer. Keep the language on \"Hindi + English (auto)\" unless you only speak one: a fixed language garbles speech in the other. The model is a one-time download (about 500–650 MB, Wi-Fi recommended). It's heavy on battery, so it's best left to transcribe overnight while charging."
         case .cloud:
             "Sends each 5-minute audio chunk to the service above (OpenAI-compatible /audio/transcriptions, e.g. OpenAI whisper-1 or Groq whisper-large-v3). Audio leaves your phone. Billed by that provider."
+        }
+    }
+
+    @ViewBuilder
+    private func whisperModelRow(variant: String) -> some View {
+        let models = services.whisperModels
+        switch models.phase(variant) {
+        case .downloading(let fraction):
+            VStack(alignment: .leading, spacing: 6) {
+                HStack {
+                    Text("Downloading model…")
+                    Spacer()
+                    Button("Cancel") { models.cancel(variant) }
+                        .buttonStyle(.borderless)
+                }
+                ProgressView(value: fraction)
+            }
+        case .preparing:
+            HStack(spacing: 10) {
+                ProgressView()
+                Text("Preparing model for this iPhone. The first time can take a few minutes; keep the app open.")
+                    .font(.footnote)
+            }
+        case .failed(let message):
+            Button("Download model again") { models.download(variant) }
+            Text(message).font(.caption).foregroundStyle(.orange)
+        case nil:
+            if models.isReady(variant) {
+                LabeledContent("Model", value: models.sizeOnDisk(variant).map { "Ready · " + ByteCountFormatter.string(fromByteCount: $0, countStyle: .file) } ?? "Ready")
+                Button("Delete model", role: .destructive) { models.delete(variant) }
+            } else {
+                Button("Download model") { models.download(variant) }
+            }
         }
     }
 

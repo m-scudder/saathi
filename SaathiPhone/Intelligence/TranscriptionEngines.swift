@@ -23,6 +23,8 @@ enum TranscriptionError: LocalizedError {
     case recognizerUnavailable(String)
     case missingCloudKey
     case cloud(Int, String)
+    case whisperModelMissing
+    case whisperLoadFailed(String)
 
     var errorDescription: String? {
         switch self {
@@ -38,6 +40,10 @@ enum TranscriptionError: LocalizedError {
             "Add an API key for cloud transcription in Settings."
         case .cloud(let code, let message):
             "Cloud transcription failed (\(code)): \(message)"
+        case .whisperModelMissing:
+            "Download the Whisper model in Settings › Transcription to start transcribing."
+        case .whisperLoadFailed(let message):
+            "The Whisper model couldn't be loaded: \(message). Try deleting and downloading it again in Settings."
         }
     }
 
@@ -45,7 +51,7 @@ enum TranscriptionError: LocalizedError {
     var isBlocking: Bool {
         switch self {
         case .speechNotAuthorized, .localeUnsupported, .onDeviceUnavailable, .missingCloudKey: true
-        case .recognizerUnavailable: true
+        case .recognizerUnavailable, .whisperModelMissing, .whisperLoadFailed: true
         case .cloud(let code, _): code == 401 || code == 403 || code == 429
         }
     }
@@ -61,6 +67,11 @@ enum TranscriptionEngines {
                 throw TranscriptionError.missingCloudKey
             }
             return CloudTranscriptionEngine(baseURL: url, model: config.cloudModel, apiKey: key)
+        case .whisperOnDevice:
+            guard let folder = config.whisperModelFolder else {
+                throw TranscriptionError.whisperModelMissing
+            }
+            return WhisperOnDeviceEngine(modelFolder: folder, variant: config.whisperVariant, language: config.whisperLanguage)
         }
     }
 }

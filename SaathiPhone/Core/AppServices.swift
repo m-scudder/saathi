@@ -15,6 +15,7 @@ final class AppServices {
     let digests: DigestService
     let ask: AskEngine
     let player: AudioPlayer
+    let whisperModels = WhisperModelStore()
     let router = Router()
 
     init() {
@@ -29,6 +30,7 @@ final class AppServices {
 
         store.onNewAudio = { [weak self] in self?.transcription.kick() }
         transcription.onTranscribed = { [weak self] days in self?.digests.autoRefresh(days: days) }
+        whisperModels.onReady = { [weak self] in self?.transcription.retryFailed() }
     }
 
     /// Called from `App.init`, including background launches for transfers.
