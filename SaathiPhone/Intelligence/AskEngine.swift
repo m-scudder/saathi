@@ -296,10 +296,11 @@ enum AskTools {
         guard !terms.isEmpty else { return "Give at least one keyword of two or more characters." }
         let lower = from ?? "0000-00-00"
         let upper = to ?? "9999-99-99"
-        let candidates = (try? context.fetch(FetchDescriptor<TranscriptSegment>(
-            predicate: #Predicate { $0.dayKey >= lower && $0.dayKey <= upper },
-            sortBy: [SortDescriptor(\.startedAt)]
-        ))) ?? []
+        let inRange = #Predicate<TranscriptSegment> { segment in
+            segment.dayKey >= lower && segment.dayKey <= upper
+        }
+        let descriptor = FetchDescriptor<TranscriptSegment>(predicate: inRange, sortBy: [SortDescriptor(\TranscriptSegment.startedAt)])
+        let candidates: [TranscriptSegment] = (try? context.fetch(descriptor)) ?? []
 
         var scored: [(index: Int, score: Int)] = []
         for (i, segment) in candidates.enumerated() {
@@ -333,10 +334,11 @@ enum AskTools {
         guard let start = DayDigest.date(from, on: date), let end = DayDigest.date(to, on: date) else {
             throw ToolError(message: "Use date YYYY-MM-DD and times HH:mm")
         }
-        let segments = (try? context.fetch(FetchDescriptor<TranscriptSegment>(
-            predicate: #Predicate { $0.dayKey == date && $0.startedAt >= start && $0.startedAt <= end },
-            sortBy: [SortDescriptor(\.startedAt)]
-        ))) ?? []
+        let inWindow = #Predicate<TranscriptSegment> { segment in
+            segment.dayKey == date && segment.startedAt >= start && segment.startedAt <= end
+        }
+        let descriptor = FetchDescriptor<TranscriptSegment>(predicate: inWindow, sortBy: [SortDescriptor(\TranscriptSegment.startedAt)])
+        let segments: [TranscriptSegment] = (try? context.fetch(descriptor)) ?? []
         guard !segments.isEmpty else { return "No transcript between \(from) and \(to) on \(date)." }
         var out: [String] = []
         var size = 0

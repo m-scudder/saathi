@@ -91,10 +91,11 @@ final class TranscriptionQueue {
     }
 
     private func nextChunks(limit: Int?) -> [Chunk] {
-        var descriptor = FetchDescriptor<Chunk>(
-            predicate: #Predicate { $0.relativePath != nil && !$0.isSilent && ($0.transcriptState == nil || $0.transcriptState == "pending") },
-            sortBy: [SortDescriptor(\.startedAt)]
-        )
+        // Kept simple for the type checker: waiting = has audio, not silent, no state yet.
+        let waiting = #Predicate<Chunk> { chunk in
+            chunk.transcriptState == nil && chunk.isSilent == false && chunk.relativePath != nil
+        }
+        var descriptor = FetchDescriptor<Chunk>(predicate: waiting, sortBy: [SortDescriptor(\Chunk.startedAt)])
         descriptor.fetchLimit = limit
         return (try? context.fetch(descriptor)) ?? []
     }

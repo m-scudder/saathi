@@ -30,10 +30,10 @@ final class AudioPlayer: NSObject, AVAudioPlayerDelegate {
 
     /// Plays `dayKey` starting at `date` (or the nearest audio after it).
     func play(dayKey: String, at date: Date) {
-        let chunks = ((try? container.mainContext.fetch(FetchDescriptor<Chunk>(
-            predicate: #Predicate { $0.dayKey == dayKey && $0.relativePath != nil },
-            sortBy: [SortDescriptor(\.startedAt)]
-        ))) ?? []).filter { !$0.isSilent }
+        let onDay = #Predicate<Chunk> { chunk in chunk.dayKey == dayKey }
+        let descriptor = FetchDescriptor<Chunk>(predicate: onDay, sortBy: [SortDescriptor(\Chunk.startedAt)])
+        let all: [Chunk] = (try? container.mainContext.fetch(descriptor)) ?? []
+        let chunks = all.filter { $0.relativePath != nil && !$0.isSilent }
         guard let index = chunks.firstIndex(where: { $0.endedAt > date }) else {
             Log.playback.notice("No audio at or after \(date.formatted(), privacy: .public)")
             return

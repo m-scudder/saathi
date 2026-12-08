@@ -21,7 +21,7 @@ final class Chunk {
     /// Path relative to Documents (e.g. "chunks/2026-12-07/<id>.m4a"); nil for silent chunks.
     var relativePath: String?
     var receivedAt: Date
-    /// nil/"pending" = waiting for transcription, "done", "empty" (no speech
+    /// nil = waiting for transcription, "done", "empty" (no speech
     /// recognised), "failed: <reason>". Optional so existing stores migrate.
     var transcriptState: String?
 
