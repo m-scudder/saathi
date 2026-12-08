@@ -14,12 +14,23 @@ struct ContentView: View {
 
                 TimelineView(.periodic(from: .now, by: 1)) { context in
                     VStack(spacing: 4) {
-                        Text(elapsedText(at: context.date))
-                            .font(.system(.title2, design: .rounded).monospacedDigit())
+                        if let elapsed = elapsedText(at: context.date) {
+                            Text(elapsed)
+                                .font(.system(.title2, design: .rounded).monospacedDigit())
+                                .accessibilityLabel("Recording for \(elapsed)")
+                        } else {
+                            Text("Not recording")
+                                .font(.headline)
+                                .foregroundStyle(.secondary)
+                        }
                         Grid(alignment: .leading, horizontalSpacing: 8, verticalSpacing: 2) {
-                            row("Chunks", "\(recorder.chunksCaptured)" + (recorder.silentChunksDropped > 0 ? " (\(recorder.silentChunksDropped) silent)" : ""))
-                            row("Battery", batteryText)
-                            row("Pending", "\(transfers.pendingCount)")
+                            row("Clips", "\(recorder.chunksCaptured)" + (recorder.silentChunksDropped > 0 ? " (\(recorder.silentChunksDropped) silent)" : ""))
+                            GridRow {
+                                Text("Battery").foregroundStyle(.secondary)
+                                batteryView
+                            }
+                            .accessibilityElement(children: .combine)
+                            row("To sync", "\(transfers.pendingCount)")
                             row("Last sync", lastSyncText(at: context.date))
                         }
                         .font(.footnote)
@@ -27,13 +38,9 @@ struct ContentView: View {
                 }
 
                 if let error = recorder.lastError {
-                    Text(error)
-                        .font(.footnote)
-                        .foregroundStyle(.red)
+                    problem(error)
                 } else if let reason = recorder.lastStopReason, !reason.isUserInitiated, recorder.status == .idle {
-                    Text("Last stop: \(reason.displayText)")
-                        .font(.footnote)
-                        .foregroundStyle(.orange)
+                    problem("Last stop: \(reason.displayText)")
                 }
             }
             .padding(.horizontal, 4)
@@ -70,24 +77,46 @@ struct ContentView: View {
             Text(label).foregroundStyle(.secondary)
             Text(value)
         }
+        .accessibilityElement(children: .combine)
     }
 
-    private func elapsedText(at now: Date) -> String {
-        guard recorder.isRecording, let start = recorder.sessionStartedAt else { return "00:00:00" }
+    /// Red belongs to the Stop button; problems are an orange icon with plain text.
+    private func problem(_ text: String) -> some View {
+        Label {
+            Text(text)
+        } icon: {
+            Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange)
+        }
+        .font(.footnote)
+    }
+
+    private func elapsedText(at now: Date) -> String? {
+        guard recorder.isRecording, let start = recorder.sessionStartedAt else { return nil }
         let total = Int(now.timeIntervalSince(start))
         return String(format: "%02d:%02d:%02d", total / 3600, (total / 60) % 60, total % 60)
     }
 
-    private var batteryText: String {
+    @ViewBuilder
+    private var batteryView: some View {
         let level = Battery.level
-        guard level >= 0 else { return "—" }
-        return "\(Int((level * 100).rounded()))%" + (Battery.isCharging ? " ⚡︎" : "")
+        if level < 0 {
+            Text("—").accessibilityLabel("Unknown")
+        } else {
+            HStack(spacing: 3) {
+                Text("\(Int((level * 100).rounded()))%")
+                if Battery.isCharging {
+                    Image(systemName: "bolt.fill")
+                        .foregroundStyle(.green)
+                        .accessibilityLabel("Charging")
+                }
+            }
+        }
     }
 
     private func lastSyncText(at now: Date) -> String {
-        guard let last = transfers.lastSyncAt else { return "never" }
+        guard let last = transfers.lastSyncAt else { return "Never" }
         let minutes = Int(now.timeIntervalSince(last) / 60)
-        if minutes < 1 { return "just now" }
+        if minutes < 1 { return "Just now" }
         if minutes < 60 { return "\(minutes)m ago" }
         return last.formatted(date: .omitted, time: .shortened)
     }

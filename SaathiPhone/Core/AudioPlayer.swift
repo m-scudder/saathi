@@ -125,7 +125,7 @@ final class Router {
         var id: String { "\(dayKey)-\(date.timeIntervalSince1970)" }
     }
 
-    enum Tab: Hashable { case today, search, ask, device }
+    enum Tab: Hashable { case today, search, ask }
 
     var tab: Tab = .today
     /// Presented as a transcript sheet scrolled to this moment.

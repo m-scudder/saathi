@@ -7,9 +7,22 @@ struct OnboardingView: View {
     @State private var page = 0
     @State private var keyDraft = ""
     @State private var speechStatus = SpeechPermission.status
+    @ScaledMetric(relativeTo: .largeTitle) private var iconSize: CGFloat = 64
+    @ScaledMetric(relativeTo: .title2) private var stepIconWidth: CGFloat = 34
+    private let lastPage = 3
 
     var body: some View {
-        VStack {
+        VStack(spacing: 0) {
+            HStack {
+                Spacer()
+                if page < lastPage {
+                    Button("Skip", action: finish)
+                        .padding(.horizontal, 20)
+                        .frame(minHeight: 44)
+                }
+            }
+            .frame(minHeight: 44)
+
             TabView(selection: $page) {
                 welcome.tag(0)
                 howItWorks.tag(1)
@@ -20,18 +33,19 @@ struct OnboardingView: View {
             .indexViewStyle(.page(backgroundDisplayMode: .always))
 
             Button {
-                if page < 3 {
+                if page < lastPage {
                     withAnimation { page += 1 }
                 } else {
                     finish()
                 }
             } label: {
-                Text(page < 3 ? "Continue" : "Get started")
+                Text(page < lastPage ? "Continue" : "Get Started")
                     .font(.headline)
                     .frame(maxWidth: .infinity)
                     .padding(.vertical, 6)
             }
             .buttonStyle(.borderedProminent)
+            .tint(.accentFill)
             .padding(.horizontal, 24)
             .padding(.bottom, 12)
         }
@@ -43,26 +57,34 @@ struct OnboardingView: View {
     }
 
     private func pageView<Extra: View>(icon: String, title: String, text: String, @ViewBuilder extra: () -> Extra) -> some View {
-        VStack(spacing: 18) {
-            Spacer()
-            Image(systemName: icon)
-                .font(.system(size: 64, weight: .light))
-                .foregroundStyle(Color.accentColor)
-                .symbolRenderingMode(.hierarchical)
-            Text(title)
-                .font(.largeTitle.weight(.bold))
-                .multilineTextAlignment(.center)
-            if !text.isEmpty {
-                Text(text)
-                    .font(.body)
-                    .foregroundStyle(.secondary)
-                    .multilineTextAlignment(.center)
+        let extraContent = extra()
+        // Scrolls so the largest text sizes never cut a page off; centered when it fits.
+        return GeometryReader { geo in
+            ScrollView {
+                VStack(spacing: 18) {
+                    Image(systemName: icon)
+                        .font(.system(size: iconSize, weight: .light))
+                        .foregroundStyle(Color.accentColor)
+                        .symbolRenderingMode(.hierarchical)
+                        .accessibilityHidden(true)
+                    Text(title)
+                        .font(.largeTitle.weight(.bold))
+                        .multilineTextAlignment(.center)
+                        .accessibilityAddTraits(.isHeader)
+                    if !text.isEmpty {
+                        Text(text)
+                            .font(.body)
+                            .foregroundStyle(.secondary)
+                            .multilineTextAlignment(.center)
+                    }
+                    extraContent
+                }
+                .padding(.horizontal, 28)
+                .padding(.vertical, 24)
+                .frame(maxWidth: .infinity, minHeight: geo.size.height)
             }
-            extra()
-            Spacer()
-            Spacer()
+            .scrollBounceBehavior(.basedOnSize)
         }
-        .padding(.horizontal, 28)
     }
 
     private var welcome: some View {
@@ -86,8 +108,9 @@ struct OnboardingView: View {
         HStack(alignment: .top, spacing: 14) {
             Image(systemName: icon)
                 .font(.title2)
-                .frame(width: 34)
+                .frame(width: stepIconWidth)
                 .foregroundStyle(Color.accentColor)
+                .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 2) {
                 Text(title).font(.headline)
                 Text(detail).font(.subheadline).foregroundStyle(.secondary)
@@ -103,14 +126,12 @@ struct OnboardingView: View {
                 Label("Speech recognition allowed", systemImage: "checkmark.circle.fill")
                     .foregroundStyle(.green)
             case .notDetermined:
-                Button("Allow speech recognition") {
+                Button("Allow Speech Recognition") {
                     Task { speechStatus = await SpeechPermission.request() }
                 }
                 .buttonStyle(.bordered)
             default:
-                Text("Speech recognition is off. You can enable it in iOS Settings › Saathi, or use a cloud engine later.")
-                    .font(.footnote)
-                    .foregroundStyle(.orange)
+                WarningText(text: "Speech recognition is off. You can turn it on in iOS Settings › Saathi, or use a cloud engine later.")
                     .multilineTextAlignment(.center)
             }
         }

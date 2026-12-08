@@ -81,6 +81,22 @@ public enum StopReason: String, Codable, Sendable {
     public var isUserInitiated: Bool { self == .user }
 }
 
+extension StopReason {
+    /// Plain words for people, shown on the Watch and iPhone.
+    public var displayText: String {
+        switch self {
+        case .user: "Stopped"
+        case .interruption: "Interrupted by another app or a call"
+        case .routeChange: "Audio route changed"
+        case .engineConfigurationChange: "Audio configuration changed"
+        case .mediaServicesReset: "Audio services were reset"
+        case .writeFailed: "Could not write audio"
+        case .startFailed: "Could not start"
+        case .recoveredAfterTermination: "App was terminated"
+        }
+    }
+}
+
 /// One line of the Watch telemetry log (JSON Lines).
 public struct TelemetryEntry: Codable, Sendable, Hashable {
     public var timestamp: Date

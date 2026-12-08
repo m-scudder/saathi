@@ -32,11 +32,16 @@ struct TranscriptView: View {
         NavigationStack {
             ScrollViewReader { proxy in
                 List(visible) { segment in
-                    TranscriptRow(segment: segment, isPlaying: isPlaying(segment), query: filter)
-                        .id(segment.persistentModelID)
-                        .contentShape(Rectangle())
-                        .onTapGesture { services.player.play(dayKey: dayKey, at: segment.startedAt) }
-                        .listRowBackground(isPlaying(segment) ? Color.accentColor.opacity(0.12) : nil)
+                    Button {
+                        services.player.play(dayKey: dayKey, at: segment.startedAt)
+                    } label: {
+                        TranscriptRow(segment: segment, isPlaying: isPlaying(segment), query: filter)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityHint("Plays from here")
+                    .id(segment.persistentModelID)
+                    .listRowBackground(isPlaying(segment) ? Color.accentColor.opacity(0.12) : nil)
                 }
                 .listStyle(.plain)
                 .overlay {
@@ -65,8 +70,8 @@ struct TranscriptView: View {
                 ToolbarItemGroup(placement: .primaryAction) {
                     Button {
                         services.player.play(dayKey: dayKey, at: focus ?? segments.first?.startedAt ?? Date.distantPast)
-                    } label: { Image(systemName: "play.fill") }
-                    ShareLink(item: plainText) { Image(systemName: "square.and.arrow.up") }
+                    } label: { Label("Play Day", systemImage: "play.fill") }
+                    ShareLink(item: plainText) { Label("Share Transcript", systemImage: "square.and.arrow.up") }
                 }
             }
             .safeAreaInset(edge: .bottom) { MiniPlayerBar() }
@@ -87,17 +92,25 @@ private struct TranscriptRow: View {
     let segment: TranscriptSegment
     let isPlaying: Bool
     let query: String
+    @Environment(\.dynamicTypeSize) private var typeSize
+    @ScaledMetric(relativeTo: .caption) private var timeWidth: CGFloat = 64
 
     var body: some View {
-        HStack(alignment: .firstTextBaseline, spacing: 12) {
+        let layout = typeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 2))
+            : AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: 12))
+        layout {
             Text(segment.startedAt.formatted(date: .omitted, time: .shortened))
                 .font(.caption.monospacedDigit())
                 .foregroundStyle(isPlaying ? Color.accentColor : Color.secondary)
-                .frame(width: 64, alignment: .leading)
+                .frame(minWidth: typeSize.isAccessibilitySize ? nil : timeWidth, alignment: .leading)
             Text(query.isEmpty ? AttributedString(segment.text) : highlighted(segment.text, query: query))
                 .font(.body)
-                .opacity(segment.confidence < 0.3 ? 0.6 : 1)
+                .foregroundStyle(segment.confidence < 0.3 ? Color.secondary : Color.primary)
+                .frame(maxWidth: .infinity, alignment: .leading)
         }
         .padding(.vertical, 2)
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(isPlaying ? .isSelected : [])
     }
 }

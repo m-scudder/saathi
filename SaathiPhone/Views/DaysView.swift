@@ -23,15 +23,15 @@ struct DaysView: View {
     var body: some View {
         List(days) { day in
             NavigationLink(value: day.key) {
-                LabeledContent(day.key, value: "\(day.total.hms) · \(day.count) chunks")
+                LabeledContent(day.key, value: "\(day.total.hms) · \(day.count) clips")
             }
         }
         .overlay {
             if chunks.isEmpty {
-                ContentUnavailableView("No chunks yet", systemImage: "applewatch", description: Text("Start recording on the Watch. Chunks arrive every 5 minutes."))
+                ContentUnavailableView("No recordings yet", systemImage: "applewatch", description: Text("Start recording on the Watch. Audio arrives here in 5-minute clips."))
             }
         }
-        .navigationTitle("Days")
+        .navigationTitle("Recordings by Day")
         .navigationDestination(for: String.self) { DayDetailView(dayKey: $0) }
     }
 }
@@ -59,7 +59,7 @@ struct DayDetailView: View {
             } label: {
                 Label("Battery chart", systemImage: "chart.xyaxis.line")
             }
-            Section("\(chunks.count) chunks") {
+            Section("\(chunks.count) clips") {
                 ForEach(chunks) { chunk in
                     ChunkRow(chunk: chunk, isPlaying: player.playingId == chunk.chunkId) {
                         player.toggle(chunk)
@@ -94,11 +94,12 @@ private struct ChunkRow: View {
             HStack {
                 Image(systemName: chunk.isSilent ? "speaker.slash" : (isPlaying ? "stop.circle.fill" : "play.circle"))
                     .font(.title2)
+                    .accessibilityLabel(chunk.isSilent ? "Silent" : (isPlaying ? "Stop" : "Play"))
                     .foregroundStyle(chunk.isSilent ? Color.secondary : Color.accentColor)
                 VStack(alignment: .leading) {
                     Text("\(chunk.startedAt.formatted(date: .omitted, time: .standard)) – \(chunk.endedAt.formatted(date: .omitted, time: .standard))")
                         .font(.subheadline.monospacedDigit())
-                    Text("\(chunk.durationSec.hms) · battery \(chunk.batteryAtStart.batteryPercent) → \(chunk.batteryAtEnd.batteryPercent)" + (chunk.isSilent ? " · silent, dropped" : ""))
+                    Text("\(chunk.durationSec.hms) · battery \(chunk.batteryAtStart.batteryPercent) → \(chunk.batteryAtEnd.batteryPercent)" + (chunk.isSilent ? " · silent, not kept" : ""))
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }

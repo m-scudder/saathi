@@ -32,7 +32,7 @@ struct BatteryView: View {
             } header: {
                 dayPicker
             } footer: {
-                Text("Shaded: recording sessions. Points: telemetry lines (every 5 min while the Watch app runs, plus every start/stop).")
+                Text("Shaded areas and large red points: recording. Small gray points: idle. The Watch takes a reading every 5 minutes while Saathi runs, and at every start and stop.")
             }
 
             Section("Drain") {
@@ -74,11 +74,13 @@ struct BatteryView: View {
 
     private var dayPicker: some View {
         HStack {
-            Button { shift(-1) } label: { Image(systemName: "chevron.left") }
+            Button { shift(-1) } label: { Image(systemName: "chevron.left").frame(minWidth: 44, minHeight: 44) }
+                .accessibilityLabel("Previous day")
             Spacer()
-            Text(dayKey).font(.headline)
+            Text(Fmt.dayTitle(dayKey)).font(.headline)
             Spacer()
-            Button { shift(1) } label: { Image(systemName: "chevron.right") }
+            Button { shift(1) } label: { Image(systemName: "chevron.right").frame(minWidth: 44, minHeight: 44) }
+                .accessibilityLabel("Next day")
                 .disabled(dayKey >= DayKey.string(for: Date()))
         }
         .buttonStyle(.borderless)
@@ -96,7 +98,7 @@ struct BatteryView: View {
             if let value {
                 Text(String(format: "%.1f %%/h over %.1f h", value, hours))
             } else {
-                Text("no data")
+                Text("No data")
             }
         }
     }

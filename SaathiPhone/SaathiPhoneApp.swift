@@ -38,41 +38,62 @@ struct RootView: View {
     @Environment(AppServices.self) private var services
 
     var body: some View {
-        @Bindable var router = services.router
         if !services.settings.hasCompletedOnboarding {
             OnboardingView()
         } else {
+            tabs
+                .sheet(item: Bindable(services.router).moment) { moment in
+                    TranscriptView(dayKey: moment.dayKey, focus: moment.date)
+                        .environment(services)
+                }
+                .sheet(isPresented: Bindable(services.router).showSettings) {
+                    SettingsView().environment(services)
+                }
+                .environment(\.openURL, OpenURLAction { url in
+                    services.router.open(url) ? .handled : .systemAction
+                })
+                .onOpenURL { _ = services.router.open($0) }
+                .animation(.snappy, value: services.player.isActive)
+        }
+    }
+
+    /// Three tabs: Today, Search, Ask. Watch status lives in Settings.
+    @ViewBuilder
+    private var tabs: some View {
+        @Bindable var router = services.router
+        if #available(iOS 26.1, *) {
+            // System search tab, and the mini player as the tab bar's accessory.
             TabView(selection: $router.tab) {
-                tab { DayFeedView() }
-                    .tabItem { Label("Today", systemImage: "sun.max") }
+                Tab("Today", systemImage: "sun.max.fill", value: Router.Tab.today) {
+                    NavigationStack { DayFeedView() }
+                }
+                Tab("Ask", systemImage: "sparkles", value: Router.Tab.ask) {
+                    NavigationStack { AskView() }
+                }
+                Tab(value: Router.Tab.search, role: .search) {
+                    NavigationStack { SearchView() }
+                }
+            }
+            .tabViewBottomAccessory(isEnabled: services.player.isActive) {
+                MiniPlayerControls().padding(.horizontal, 8)
+            }
+        } else {
+            TabView(selection: $router.tab) {
+                legacyTab { DayFeedView() }
+                    .tabItem { Label("Today", systemImage: "sun.max.fill") }
                     .tag(Router.Tab.today)
-                tab { SearchView() }
+                legacyTab { SearchView() }
                     .tabItem { Label("Search", systemImage: "magnifyingglass") }
                     .tag(Router.Tab.search)
-                tab { AskView() }
+                legacyTab { AskView() }
                     .tabItem { Label("Ask", systemImage: "sparkles") }
                     .tag(Router.Tab.ask)
-                tab { DeviceView() }
-                    .tabItem { Label("Watch", systemImage: "applewatch") }
-                    .tag(Router.Tab.device)
             }
-            .sheet(item: $router.moment) { moment in
-                TranscriptView(dayKey: moment.dayKey, focus: moment.date)
-                    .environment(services)
-            }
-            .sheet(isPresented: $router.showSettings) {
-                SettingsView().environment(services)
-            }
-            .environment(\.openURL, OpenURLAction { url in
-                services.router.open(url) ? .handled : .systemAction
-            })
-            .onOpenURL { _ = services.router.open($0) }
-            .animation(.snappy, value: services.player.isActive)
         }
     }
 
     /// Each tab gets its own navigation stack and the mini player above the tab bar.
-    private func tab<Content: View>(@ViewBuilder _ content: () -> Content) -> some View {
+    private func legacyTab<Content: View>(@ViewBuilder _ content: () -> Content) -> some View {
         NavigationStack { content() }
             .safeAreaInset(edge: .bottom) { MiniPlayerBar() }
     }

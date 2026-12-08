@@ -5,6 +5,8 @@ struct AskView: View {
     @Environment(AppServices.self) private var services
     @State private var draft = ""
     @FocusState private var inputFocused: Bool
+    @ScaledMetric(relativeTo: .title) private var introIconSize: CGFloat = 36
+    @ScaledMetric(relativeTo: .title) private var sendSize: CGFloat = 32
 
     private let suggestions = [
         "What did I talk about today?",
@@ -52,7 +54,7 @@ struct AskView: View {
         .toolbar {
             if !ask.items.isEmpty {
                 ToolbarItem(placement: .topBarTrailing) {
-                    Button { ask.reset() } label: { Label("New chat", systemImage: "square.and.pencil") }
+                    Button { ask.reset() } label: { Label("New Chat", systemImage: "square.and.pencil") }
                 }
             }
         }
@@ -61,15 +63,18 @@ struct AskView: View {
     private var intro: some View {
         VStack(alignment: .leading, spacing: 14) {
             Image(systemName: "sparkles")
-                .font(.system(size: 36))
+                .font(.system(size: introIconSize))
                 .foregroundStyle(Color.accentColor)
+                .accessibilityHidden(true)
             Text("Ask anything about your days")
                 .font(.title2.weight(.bold))
-            Text("Saathi searches your transcripts and summaries, then answers with links to the exact moments.")
+                .accessibilityAddTraits(.isHeader)
+            Text("Saathi searches your transcripts and summaries, then answers with links to the exact moments. Answers are written by Claude and can be wrong, so tap a time to hear what was really said.")
                 .foregroundStyle(.secondary)
             if services.settings.anthropicKey == nil {
-                Button("Add Claude API key to start") { services.router.showSettings = true }
+                Button("Add Claude API Key to Start") { services.router.showSettings = true }
                     .buttonStyle(.borderedProminent)
+                    .tint(.accentFill)
             } else {
                 ForEach(suggestions, id: \.self) { suggestion in
                     Button {
@@ -96,7 +101,7 @@ struct AskView: View {
                 Spacer(minLength: 40)
                 Text(item.text)
                     .padding(12)
-                    .background(Color.accentColor, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+                    .background(Color.accentFill, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
                     .foregroundStyle(.white)
             }
         case .assistant:
@@ -110,9 +115,7 @@ struct AskView: View {
                 .foregroundStyle(.secondary)
                 .padding(.leading, 4)
         case .error:
-            Label(item.text, systemImage: "exclamationmark.triangle")
-                .font(.caption)
-                .foregroundStyle(.red)
+            WarningText(text: item.text)
         }
     }
 
@@ -127,9 +130,11 @@ struct AskView: View {
                 .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 20, style: .continuous))
                 .onSubmit(send)
             if ask.isWorking {
-                Button { ask.stop() } label: { Image(systemName: "stop.circle.fill").font(.system(size: 32)) }
+                Button { ask.stop() } label: { Image(systemName: "stop.circle.fill").font(.system(size: sendSize)) }
+                    .accessibilityLabel("Stop")
             } else {
-                Button(action: send) { Image(systemName: "arrow.up.circle.fill").font(.system(size: 32)) }
+                Button(action: send) { Image(systemName: "arrow.up.circle.fill").font(.system(size: sendSize)) }
+                    .accessibilityLabel("Send")
                     .disabled(draft.trimmingCharacters(in: .whitespaces).isEmpty)
             }
         }

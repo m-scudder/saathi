@@ -58,18 +58,3 @@ private final class ForegroundPresenter: NSObject, UNUserNotificationCenterDeleg
         Log.alerts.info("Stop notification opened")
     }
 }
-
-extension StopReason {
-    var displayText: String {
-        switch self {
-        case .user: "Stopped"
-        case .interruption: "Interrupted by another app or a call"
-        case .routeChange: "Audio route changed"
-        case .engineConfigurationChange: "Audio configuration changed"
-        case .mediaServicesReset: "Audio services were reset"
-        case .writeFailed: "Could not write audio"
-        case .startFailed: "Could not start"
-        case .recoveredAfterTermination: "App was terminated"
-        }
-    }
-}

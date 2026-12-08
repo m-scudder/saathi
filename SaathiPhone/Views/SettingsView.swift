@@ -7,6 +7,7 @@ struct SettingsView: View {
     @State private var claudeKeyDraft = ""
     @State private var cloudKeyDraft = ""
     @State private var speechStatus = SpeechPermission.description
+    @State private var keyToRemove: KeyRemoval?
     @Query private var segments: [TranscriptSegment]
     @Query private var chunks: [Chunk]
 
@@ -15,12 +16,22 @@ struct SettingsView: View {
         NavigationStack {
             Form {
                 Section {
+                    NavigationLink {
+                        DeviceView()
+                    } label: {
+                        Label("Apple Watch", systemImage: "applewatch")
+                    }
+                } footer: {
+                    Text("Connection, recording sessions, gaps and battery use.")
+                }
+
+                Section {
                     keyRow(
                         title: "Claude API key",
                         isSet: settings.anthropicKey != nil,
                         draft: $claudeKeyDraft,
                         save: { settings.setKey(claudeKeyDraft, for: .anthropic); claudeKeyDraft = "" },
-                        clear: { settings.setKey(nil, for: .anthropic) }
+                        clear: { keyToRemove = KeyRemoval(title: "Claude API key", kind: .anthropic) }
                     )
                     Picker("Model", selection: $settings.claudeModel) {
                         ForEach(AppSettings.ClaudeModel.allCases) { Text($0.title).tag($0) }
@@ -43,7 +54,7 @@ struct SettingsView: View {
                         Toggle("Keep audio on this iPhone", isOn: $settings.requireOnDeviceSpeech)
                         LabeledContent("Speech permission", value: speechStatus)
                         if SpeechPermission.status == .notDetermined {
-                            Button("Allow speech recognition") {
+                            Button("Allow Speech Recognition") {
                                 Task {
                                     _ = await SpeechPermission.request()
                                     speechStatus = SpeechPermission.description
@@ -64,7 +75,7 @@ struct SettingsView: View {
                             isSet: settings.cloudTranscriptionKey != nil,
                             draft: $cloudKeyDraft,
                             save: { settings.setKey(cloudKeyDraft, for: .cloudTranscription); cloudKeyDraft = "" },
-                            clear: { settings.setKey(nil, for: .cloudTranscription) }
+                            clear: { keyToRemove = KeyRemoval(title: "transcription API key", kind: .cloudTranscription) }
                         )
                     }
                     Toggle("Only transcribe while charging", isOn: $settings.transcribeOnlyWhileCharging)
@@ -77,11 +88,11 @@ struct SettingsView: View {
                 Section("Maintenance") {
                     LabeledContent("Transcript lines", value: "\(segments.count)")
                     LabeledContent("Audio on iPhone", value: audioSize)
-                    LabeledContent("Failed chunks", value: "\(failedCount)")
-                    Button("Retry failed transcriptions") { services.transcription.retryFailed() }
+                    LabeledContent("Failed clips", value: "\(failedCount)")
+                    Button("Retry Failed Transcriptions") { services.transcription.retryFailed() }
                         .disabled(failedCount == 0 && services.transcription.blockingError == nil)
                     if let error = services.transcription.blockingError {
-                        Text(error).font(.caption).foregroundStyle(.orange)
+                        WarningText(text: error)
                     }
                 }
 
@@ -90,7 +101,7 @@ struct SettingsView: View {
                     Text("Audio stays on your devices. With the Apple engine and \"Keep audio on this iPhone\", transcription is fully on-device. Only transcript text is sent to Claude, and only for summaries and questions.")
                         .font(.footnote)
                         .foregroundStyle(.secondary)
-                    Button("Show welcome screens again") {
+                    Button("Show Welcome Screens Again") {
                         settings.hasCompletedOnboarding = false
                         dismiss()
                     }
@@ -102,6 +113,17 @@ struct SettingsView: View {
                 ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } }
             }
             .onDisappear { services.transcription.kick() }
+            .confirmationDialog(
+                "Remove the \(keyToRemove?.title ?? "key")?",
+                isPresented: Binding(get: { keyToRemove != nil }, set: { if !$0 { keyToRemove = nil } }),
+                titleVisibility: .visible,
+                presenting: keyToRemove
+            ) { removal in
+                Button("Remove Key", role: .destructive) { settings.setKey(nil, for: removal.kind) }
+                Button("Cancel", role: .cancel) {}
+            } message: { _ in
+                Text("It's deleted from this iPhone's keychain. You'll need to paste it again to use this feature.")
+            }
         }
     }
 
@@ -121,7 +143,7 @@ struct SettingsView: View {
         case .appleOnDevice:
             "Apple's recognizer handles one language at a time. \"Hindi + English (auto)\" runs both and keeps the more confident result, which takes twice as long. For heavily mixed Hinglish, a Whisper-based cloud engine is usually more accurate."
         case .cloud:
-            "Sends each 5-minute audio chunk to the service above (OpenAI-compatible /audio/transcriptions, e.g. OpenAI whisper-1 or Groq whisper-large-v3). Audio leaves your phone. Billed by that provider."
+            "Sends each 5-minute audio clip to the service above (OpenAI-compatible /audio/transcriptions, e.g. OpenAI whisper-1 or Groq whisper-large-v3). Audio leaves your phone. Billed by that provider."
         }
     }
 
@@ -143,5 +165,10 @@ struct SettingsView: View {
                     .disabled(draft.wrappedValue.trimmingCharacters(in: .whitespaces).isEmpty)
             }
         }
+    }
+
+    private struct KeyRemoval {
+        var title: String
+        var kind: Keychain.Key
     }
 }
