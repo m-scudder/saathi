@@ -97,7 +97,7 @@ The app was designed after the layout of popular "AI memory" and meeting-notes a
 - Each received chunk with audio is transcribed oldest-first and stored as `TranscriptSegment` lines (start/end time, text, confidence, engine). Silent chunks are skipped.
 - **Apple (default):**
   - Uses `SFSpeechRecognizer`, on-device only by default.
-  - Audio is fed in 50-second windows, and lines are split at pauses longer than 1.2 s.
+  - Each chunk is split into utterances by a simple voice detector (energy above the chunk's noise floor; pauses up to 0.8 s stay inside an utterance, long ones split at about 25 s). Each utterance is recognized separately and becomes one transcript line. Long requests lost everything after the first pause on-device.
   - Apple's recognizer handles one language at a time. **"Hindi + English (auto)"** runs both `hi-IN` and `en-IN` on every window and keeps the more confident result. This handles a day that switches languages, but not word-level code-mixing inside one sentence.
 - **Cloud (optional):** any OpenAI-compatible `/audio/transcriptions` endpoint (OpenAI `whisper-1`/`gpt-4o-transcribe`, Groq `whisper-large-v3`, a self-hosted Whisper server). Whisper-family models handle Hinglish much better. Audio leaves the phone.
 - It runs while the app is open. A `BGProcessingTask` also runs overnight while charging. Setting: "Only transcribe while charging".

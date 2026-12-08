@@ -67,18 +67,18 @@ enum TranscriptionEngines {
 
 // MARK: - Apple Speech
 
-/// Apple's Speech framework. Each recognizer handles one language, so for
-/// Hinglish the "auto" setting runs both hi-IN and en-IN on every window and
-/// keeps the one with the higher confidence. Audio is fed in 50-second
-/// windows because server-based recognition caps a request at about a minute.
+/// Apple's Speech framework.
+///
+/// The chunk is first split into utterances with a simple energy-based voice
+/// detector, and each utterance is recognized as its own short request. Feeding
+/// long windows doesn't work well: on-device recognition restarts after a
+/// pause and reports only part of the audio as the final result.
+/// Short requests also give one transcript line per utterance with accurate
+/// times. Each recognizer handles one language, so "auto" runs hi-IN and en-IN
+/// on every utterance and keeps the more confident result.
 struct AppleSpeechEngine: TranscriptionEngine {
     let localeIdentifiers: [String]
     let requireOnDevice: Bool
-
-    static let windowSeconds: Double = 50
-    /// A pause longer than this starts a new transcript line.
-    static let lineBreakPause: Double = 1.2
-    static let maxWordsPerLine = 28
 
     func transcribe(fileURL: URL) async throws -> [TranscriptLine] {
         guard SFSpeechRecognizer.authorizationStatus() == .authorized else {
@@ -87,43 +87,42 @@ struct AppleSpeechEngine: TranscriptionEngine {
         let recognizers = try usableRecognizers()
         let file = try AVAudioFile(forReading: fileURL)
         let format = file.processingFormat
-        let windowFrames = AVAudioFrameCount(format.sampleRate * Self.windowSeconds)
+        guard file.length > 0,
+              let audio = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: AVAudioFrameCount(file.length))
+        else { return [] }
+        try file.read(into: audio)
+        guard let samples = audio.floatChannelData?[0] else { return [] }
+        let count = Int(audio.frameLength)
+        let rate = format.sampleRate
+
+        let ranges = VoiceActivity.utterances(samples: UnsafeBufferPointer(start: samples, count: count), sampleRate: rate)
+        Log.transcription.info("\(fileURL.lastPathComponent, privacy: .public): \(ranges.count) utterances")
+
         var lines: [TranscriptLine] = []
-        var position: AVAudioFramePosition = 0
-
-        while position < file.length {
+        for range in ranges {
             try Task.checkCancellation()
-            let count = min(windowFrames, AVAudioFrameCount(file.length - position))
-            file.framePosition = position
-            guard let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: count) else { break }
-            try file.read(into: buffer, frameCount: count)
-            let windowOffset = Double(position) / format.sampleRate
-
-            var best: [TranscriptLine] = []
-            var bestScore = -1.0
-            for (id, recognizer) in recognizers {
-                let candidate = try await recognize(buffer: buffer, recognizer: recognizer, localeIdentifier: id)
-                let score = Self.score(candidate)
-                if score > bestScore {
-                    best = candidate
-                    bestScore = score
+            guard let piece = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: AVAudioFrameCount(range.count)) else { continue }
+            piece.frameLength = AVAudioFrameCount(range.count)
+            for channel in 0..<Int(format.channelCount) {
+                if let src = audio.floatChannelData?[channel], let dst = piece.floatChannelData?[channel] {
+                    dst.update(from: src + range.lowerBound, count: range.count)
                 }
             }
-            lines += best.map { line in
-                var shifted = line
-                shifted.offset += windowOffset
-                return shifted
+
+            var best: TranscriptLine?
+            for (id, recognizer) in recognizers {
+                guard let candidate = try await recognize(buffer: piece, recognizer: recognizer, localeIdentifier: id) else { continue }
+                if best == nil || candidate.confidence > best!.confidence {
+                    best = candidate
+                }
             }
-            position += AVAudioFramePosition(count)
+            if var line = best {
+                line.offset = Double(range.lowerBound) / rate
+                line.duration = Double(range.count) / rate
+                lines.append(line)
+            }
         }
         return lines
-    }
-
-    /// Character-weighted mean confidence; an empty result scores 0.
-    static func score(_ lines: [TranscriptLine]) -> Double {
-        let chars = lines.reduce(0) { $0 + $1.text.count }
-        guard chars > 0 else { return 0 }
-        return lines.reduce(0) { $0 + $1.confidence * Double($1.text.count) } / Double(chars)
     }
 
     /// The recognizers that can run now. In "auto" (several languages) a
@@ -151,7 +150,8 @@ struct AppleSpeechEngine: TranscriptionEngine {
         return usable
     }
 
-    private func recognize(buffer: AVAudioPCMBuffer, recognizer: SFSpeechRecognizer, localeIdentifier: String) async throws -> [TranscriptLine] {
+    /// Recognizes one short utterance. Returns nil when nothing was recognized.
+    private func recognize(buffer: AVAudioPCMBuffer, recognizer: SFSpeechRecognizer, localeIdentifier: String) async throws -> TranscriptLine? {
         let request = SFSpeechAudioBufferRecognitionRequest()
         request.shouldReportPartialResults = false
         request.requiresOnDeviceRecognition = requireOnDevice
@@ -160,57 +160,134 @@ struct AppleSpeechEngine: TranscriptionEngine {
         request.append(buffer)
         request.endAudio()
 
-        let source = localeIdentifier
-        return try await withCheckedThrowingContinuation { continuation in
+        let source = "apple:\(localeIdentifier)"
+        let lines: [TranscriptLine] = try await withCheckedThrowingContinuation { continuation in
             let gate = ResumeOnce(continuation)
+            let collector = FinalCollector()
             let task = recognizer.recognitionTask(with: request) { result, error in
+                if let result, result.isFinal {
+                    collector.add(result.bestTranscription)
+                }
                 if let error {
                     let ns = error as NSError
-                    // "No speech detected" and similar: an empty window, not a failure.
-                    if [203, 1110, 301].contains(ns.code) {
-                        gate.resume(returning: [])
+                    // Keep anything recognized before the error. "No speech
+                    // detected" (1110) and similar just mean an empty utterance.
+                    let text = collector.text
+                    if !text.isEmpty || [203, 1110, 301].contains(ns.code) {
+                        if text.isEmpty { Log.transcription.debug("No speech (\(ns.domain, privacy: .public) \(ns.code))") }
+                        gate.resume(returning: text.isEmpty ? [] : [collector.line(source: source)])
                     } else {
+                        Log.transcription.error("Recognition error \(ns.domain, privacy: .public) \(ns.code): \(ns.localizedDescription, privacy: .public)")
                         gate.resume(throwing: error)
                     }
                     return
                 }
-                guard let result, result.isFinal else { return }
-                gate.resume(returning: Self.lines(from: result.bestTranscription, source: source))
+                // A request can produce more than one final result (recognition
+                // restarts after a pause), so finish shortly after the first
+                // final one; finals that arrive meanwhile are included.
+                if result?.isFinal == true {
+                    DispatchQueue.global().asyncAfter(deadline: .now() + 0.7) {
+                        gate.resume(returning: [collector.line(source: source)])
+                    }
+                }
             }
-            // Keep the recognizer and task alive until the callback fires.
-            gate.retain(recognizer, task)
+            gate.retain(recognizer, task, collector)
+            // Safety net: never wait forever for a task that ends without a callback.
+            DispatchQueue.global().asyncAfter(deadline: .now() + 45) {
+                task.cancel()
+                gate.resume(returning: collector.text.isEmpty ? [] : [collector.line(source: source)])
+            }
         }
+        return lines.first.flatMap { $0.text.isEmpty ? nil : $0 }
+    }
+}
+
+/// Accumulates every final transcription a recognition task reports.
+private final class FinalCollector: @unchecked Sendable {
+    private let lock = NSLock()
+    private var parts: [String] = []
+    private var confidences: [Double] = []
+
+    func add(_ transcription: SFTranscription) {
+        let text = transcription.formattedString.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.isEmpty else { return }
+        lock.lock(); defer { lock.unlock() }
+        parts.append(text)
+        confidences += transcription.segments.map { Double($0.confidence) }
     }
 
-    static func lines(from transcription: SFTranscription, source: String) -> [TranscriptLine] {
-        var lines: [TranscriptLine] = []
-        var words: [String] = []
-        var start = 0.0, end = 0.0, confidenceSum = 0.0
+    var text: String {
+        lock.lock(); defer { lock.unlock() }
+        return parts.joined(separator: " ")
+    }
 
-        func flush() {
-            guard !words.isEmpty else { return }
-            lines.append(TranscriptLine(
-                offset: start, duration: max(0.1, end - start),
-                text: words.joined(separator: " "),
-                confidence: confidenceSum / Double(words.count),
-                source: source
-            ))
-            words.removeAll()
-            confidenceSum = 0
+    func line(source: String) -> TranscriptLine {
+        lock.lock(); defer { lock.unlock() }
+        let confidence = confidences.isEmpty ? 0 : confidences.reduce(0, +) / Double(confidences.count)
+        return TranscriptLine(offset: 0, duration: 0, text: parts.joined(separator: " "), confidence: confidence, source: source)
+    }
+}
+
+/// Energy-based voice activity detection: finds the stretches of a chunk that
+/// contain sound well above the chunk's own noise floor.
+enum VoiceActivity {
+    static let frameSeconds = 0.1
+    /// Pauses shorter than this stay inside one utterance.
+    static let maxPause = 0.8
+    static let minSpeech = 0.4
+    static let padding = 0.25
+    /// Longer stretches are split at their quietest point so each request stays short.
+    static let maxUtterance = 25.0
+
+    static func utterances(samples: UnsafeBufferPointer<Float>, sampleRate: Double) -> [Range<Int>] {
+        let frameLength = max(1, Int(sampleRate * frameSeconds))
+        let frameCount = samples.count / frameLength
+        guard frameCount > 0 else { return [] }
+
+        var db = [Float](repeating: -120, count: frameCount)
+        for f in 0..<frameCount {
+            var sum: Float = 0
+            let base = f * frameLength
+            for i in base..<(base + frameLength) { sum += samples[i] * samples[i] }
+            db[f] = 10 * log10(sum / Float(frameLength) + 1e-12)
         }
+        // Noise floor = 20th percentile; speech must be clearly above it.
+        let floor = db.sorted()[frameCount / 5]
+        let threshold = max(floor + 9, -55)
+        let voiced = db.map { $0 > threshold }
 
-        for segment in transcription.segments {
-            let pause = segment.timestamp - end
-            if !words.isEmpty && (pause > lineBreakPause || words.count >= maxWordsPerLine) {
-                flush()
+        let maxGap = Int(maxPause / frameSeconds)
+        var runs: [Range<Int>] = []
+        var start: Int?
+        var lastVoiced = -1
+        for f in 0..<frameCount where voiced[f] {
+            if let s = start, f - lastVoiced > maxGap {
+                runs.append(s..<(lastVoiced + 1))
+                start = f
+            } else if start == nil {
+                start = f
             }
-            if words.isEmpty { start = segment.timestamp }
-            words.append(segment.substring)
-            confidenceSum += Double(segment.confidence)
-            end = segment.timestamp + segment.duration
+            lastVoiced = f
         }
-        flush()
-        return lines
+        if let s = start { runs.append(s..<(lastVoiced + 1)) }
+
+        let minFrames = Int(minSpeech / frameSeconds)
+        let padFrames = Int(padding / frameSeconds)
+        let maxFrames = Int(maxUtterance / frameSeconds)
+        var result: [Range<Int>] = []
+        for run in runs where run.count >= minFrames {
+            var lower = max(0, run.lowerBound - padFrames)
+            let upper = min(frameCount, run.upperBound + padFrames)
+            while upper - lower > maxFrames {
+                // Split at the quietest frame in the last 40% of the allowed length.
+                let window = (lower + maxFrames * 6 / 10)..<(lower + maxFrames)
+                let cut = window.min { db[$0] < db[$1] } ?? (lower + maxFrames)
+                result.append((lower * frameLength)..<(cut * frameLength))
+                lower = cut
+            }
+            result.append((lower * frameLength)..<min(samples.count, upper * frameLength))
+        }
+        return result
     }
 }
 
