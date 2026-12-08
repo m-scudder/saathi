@@ -120,12 +120,12 @@ struct ClaudeClient: Sendable {
                 switch delta["type"]?.string {
                 case "text_delta":
                     let text = delta["text"]?.string ?? ""
-                    blocks[index]?["text"] = .string((blocks[index]?["text"]?.string ?? "") + text)
+                    Self.append(text, to: "text", of: index, in: &blocks)
                     if let onText { await onText(text) }
                 case "thinking_delta":
-                    blocks[index]?["thinking"] = .string((blocks[index]?["thinking"]?.string ?? "") + (delta["thinking"]?.string ?? ""))
+                    Self.append(delta["thinking"]?.string ?? "", to: "thinking", of: index, in: &blocks)
                 case "signature_delta":
-                    blocks[index]?["signature"] = .string((blocks[index]?["signature"]?.string ?? "") + (delta["signature"]?.string ?? ""))
+                    Self.append(delta["signature"]?.string ?? "", to: "signature", of: index, in: &blocks)
                 case "input_json_delta":
                     partialJSON[index, default: ""] += delta["partial_json"]?.string ?? ""
                 default:
@@ -156,6 +156,16 @@ struct ClaudeClient: Sendable {
         let content = blocks.keys.sorted().compactMap { blocks[$0] }
         Log.claude.info("Message done: model=\(servedModel ?? "?", privacy: .public) stop=\(stopReason ?? "?", privacy: .public) usage=\(usage?.compactString ?? "-", privacy: .public)")
         return Message(content: content, stopReason: stopReason, model: servedModel, usage: usage)
+    }
+}
+
+extension ClaudeClient {
+    /// Appends a streamed delta to a string field of a content block
+    /// (read, then write, so the two accesses to `blocks` don't overlap).
+    fileprivate static func append(_ delta: String, to field: String, of index: Int, in blocks: inout [Int: JSONValue]) {
+        guard var block = blocks[index] else { return }
+        block[field] = .string((block[field]?.string ?? "") + delta)
+        blocks[index] = block
     }
 }
 
