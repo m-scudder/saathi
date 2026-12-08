@@ -23,6 +23,7 @@ ID = {k: oid(k) for k in [
     "watchSources", "watchFrameworks", "watchResources",
     "phoneCoreBuildFile", "watchCoreBuildFile", "embedWatchBuildFile",
     "phoneCoreDep", "watchCoreDep", "localPkg",
+    "whisperPkg", "phoneWhisperDep", "phoneWhisperBuildFile",
     "watchDep", "watchDepProxy",
     "projectConfigList", "projectDebug", "projectRelease",
     "phoneConfigList", "phoneDebug", "phoneRelease",
@@ -143,6 +144,7 @@ text = f"""// !$*UTF8*$!
 
 /* Begin PBXBuildFile section */
 		{I['phoneCoreBuildFile']} /* RecorderCore in Frameworks */ = {{isa = PBXBuildFile; productRef = {I['phoneCoreDep']} /* RecorderCore */; }};
+		{I['phoneWhisperBuildFile']} /* WhisperKit in Frameworks */ = {{isa = PBXBuildFile; productRef = {I['phoneWhisperDep']} /* WhisperKit */; }};
 		{I['watchCoreBuildFile']} /* RecorderCore in Frameworks */ = {{isa = PBXBuildFile; productRef = {I['watchCoreDep']} /* RecorderCore */; }};
 		{I['embedWatchBuildFile']} /* SaathiWatch.app in Embed Watch Content */ = {{isa = PBXBuildFile; fileRef = {I['watchProduct']} /* SaathiWatch.app */; settings = {{ATTRIBUTES = (RemoveHeadersOnCopy, ); }}; }};
 /* End PBXBuildFile section */
@@ -191,6 +193,7 @@ text = f"""// !$*UTF8*$!
 			buildActionMask = 2147483647;
 			files = (
 				{I['phoneCoreBuildFile']} /* RecorderCore in Frameworks */,
+				{I['phoneWhisperBuildFile']} /* WhisperKit in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		}};
@@ -258,6 +261,7 @@ text = f"""// !$*UTF8*$!
 			name = Saathi;
 			packageProductDependencies = (
 				{I['phoneCoreDep']} /* RecorderCore */,
+				{I['phoneWhisperDep']} /* WhisperKit */,
 			);
 			productName = Saathi;
 			productReference = {I['phoneProduct']} /* Saathi.app */;
@@ -315,6 +319,7 @@ text = f"""// !$*UTF8*$!
 			minimizedProjectReferenceProxies = 1;
 			packageReferences = (
 				{I['localPkg']} /* XCLocalSwiftPackageReference "RecorderCore" */,
+				{I['whisperPkg']} /* XCRemoteSwiftPackageReference "WhisperKit" */,
 			);
 			preferredProjectObjectVersion = 77;
 			productRefGroup = {I['productsGroup']} /* Products */;
@@ -409,6 +414,17 @@ text = f"""// !$*UTF8*$!
 		}};
 /* End XCLocalSwiftPackageReference section */
 
+/* Begin XCRemoteSwiftPackageReference section */
+		{I['whisperPkg']} /* XCRemoteSwiftPackageReference "WhisperKit" */ = {{
+			isa = XCRemoteSwiftPackageReference;
+			repositoryURL = "https://github.com/argmaxinc/WhisperKit.git";
+			requirement = {{
+				kind = upToNextMajorVersion;
+				minimumVersion = 1.1.1;
+			}};
+		}};
+/* End XCRemoteSwiftPackageReference section */
+
 /* Begin XCSwiftPackageProductDependency section */
 		{I['phoneCoreDep']} /* RecorderCore */ = {{
 			isa = XCSwiftPackageProductDependency;
@@ -419,6 +435,11 @@ text = f"""// !$*UTF8*$!
 			isa = XCSwiftPackageProductDependency;
 			package = {I['localPkg']} /* XCLocalSwiftPackageReference "RecorderCore" */;
 			productName = RecorderCore;
+		}};
+		{I['phoneWhisperDep']} /* WhisperKit */ = {{
+			isa = XCSwiftPackageProductDependency;
+			package = {I['whisperPkg']} /* XCRemoteSwiftPackageReference "WhisperKit" */;
+			productName = WhisperKit;
 		}};
 /* End XCSwiftPackageProductDependency section */
 	}};

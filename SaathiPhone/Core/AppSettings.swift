@@ -7,11 +7,13 @@ import Observation
 final class AppSettings {
     enum TranscriptionEngineKind: String, CaseIterable, Identifiable, Sendable {
         case appleOnDevice
+        case whisperOnDevice
         case cloud
         var id: String { rawValue }
         var title: String {
             switch self {
             case .appleOnDevice: "Apple (on this iPhone)"
+            case .whisperOnDevice: "Whisper (on this iPhone)"
             case .cloud: "Cloud (Whisper-compatible API)"
             }
         }
@@ -28,6 +30,14 @@ final class AppSettings {
             case .auto: "Hindi + English (auto)"
             case .hindi: "Hindi"
             case .englishIndia: "English (India)"
+            }
+        }
+        /// Whisper language code; nil lets Whisper detect it (works for Hinglish).
+        var whisperLanguage: String? {
+            switch self {
+            case .auto: nil
+            case .hindi: "hi"
+            case .englishIndia: "en"
             }
         }
         var localeIdentifiers: [String] {
@@ -56,7 +66,16 @@ final class AppSettings {
     private let defaults = UserDefaults.standard
 
     var hasCompletedOnboarding: Bool { didSet { defaults.set(hasCompletedOnboarding, forKey: "hasCompletedOnboarding") } }
-    var transcriptionEngine: TranscriptionEngineKind { didSet { defaults.set(transcriptionEngine.rawValue, forKey: "transcriptionEngine") } }
+    var transcriptionEngine: TranscriptionEngineKind {
+        didSet {
+            defaults.set(transcriptionEngine.rawValue, forKey: "transcriptionEngine")
+            // Whisper is heavy on battery; default it to overnight-on-charger work.
+            if transcriptionEngine == .whisperOnDevice && oldValue != .whisperOnDevice {
+                transcribeOnlyWhileCharging = true
+            }
+        }
+    }
+    var whisperModel: WhisperModelChoice { didSet { defaults.set(whisperModel.rawValue, forKey: "whisperModel") } }
     var speechLanguage: SpeechLanguage { didSet { defaults.set(speechLanguage.rawValue, forKey: "speechLanguage") } }
     /// Apple engine only: refuse server-based recognition so audio never leaves the phone.
     var requireOnDeviceSpeech: Bool { didSet { defaults.set(requireOnDeviceSpeech, forKey: "requireOnDeviceSpeech") } }
@@ -74,6 +93,7 @@ final class AppSettings {
     init() {
         hasCompletedOnboarding = defaults.bool(forKey: "hasCompletedOnboarding")
         transcriptionEngine = defaults.string(forKey: "transcriptionEngine").flatMap(TranscriptionEngineKind.init) ?? .appleOnDevice
+        whisperModel = defaults.string(forKey: "whisperModel").flatMap(WhisperModelChoice.init) ?? .auto
         speechLanguage = defaults.string(forKey: "speechLanguage").flatMap(SpeechLanguage.init) ?? .auto
         requireOnDeviceSpeech = defaults.object(forKey: "requireOnDeviceSpeech") as? Bool ?? true
         cloudBaseURL = defaults.string(forKey: "cloudBaseURL") ?? "https://api.openai.com/v1"
@@ -106,7 +126,10 @@ final class AppSettings {
             requireOnDevice: requireOnDeviceSpeech,
             cloudBaseURL: cloudBaseURL,
             cloudModel: cloudModel,
-            cloudKey: Keychain.get(.cloudTranscription)
+            cloudKey: Keychain.get(.cloudTranscription),
+            whisperVariant: whisperModel.variant,
+            whisperModelFolder: WhisperModelStore.folder(for: whisperModel.variant),
+            whisperLanguage: speechLanguage.whisperLanguage
         )
     }
 }
@@ -118,4 +141,7 @@ struct TranscriptionConfig: Sendable, Equatable {
     var cloudBaseURL: String
     var cloudModel: String
     var cloudKey: String?
+    var whisperVariant: String
+    var whisperModelFolder: URL?
+    var whisperLanguage: String?
 }

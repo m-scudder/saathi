@@ -101,6 +101,12 @@ final class TranscriptionQueue {
     }
 
     private func drain() async {
+        await drainChunks()
+        // Free the Whisper model's memory (hundreds of MB) once there's no work.
+        await WhisperRuntime.shared.unload()
+    }
+
+    private func drainChunks() async {
         isRunning = true
         blockingError = nil
         defer {

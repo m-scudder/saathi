@@ -8,6 +8,7 @@
 
 /* Begin PBXBuildFile section */
 		842353BF6BAD79E153102600 /* RecorderCore in Frameworks */ = {isa = PBXBuildFile; productRef = 484075E63B83A5BDB01781DE /* RecorderCore */; };
+		08F7D62C5B5430BD2C44B404 /* WhisperKit in Frameworks */ = {isa = PBXBuildFile; productRef = 182239666BD0455C727F7ADB /* WhisperKit */; };
 		C6618EABD186D891444DE19F /* RecorderCore in Frameworks */ = {isa = PBXBuildFile; productRef = C5B0153DE97BAF02FD59005B /* RecorderCore */; };
 		2E0872DF76E200B9D86E3C2B /* SaathiWatch.app in Embed Watch Content */ = {isa = PBXBuildFile; fileRef = F4E06BDFE22D32A32441ABBE /* SaathiWatch.app */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 /* End PBXBuildFile section */
@@ -56,6 +57,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				842353BF6BAD79E153102600 /* RecorderCore in Frameworks */,
+				08F7D62C5B5430BD2C44B404 /* WhisperKit in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -123,6 +125,7 @@
 			name = Saathi;
 			packageProductDependencies = (
 				484075E63B83A5BDB01781DE /* RecorderCore */,
+				182239666BD0455C727F7ADB /* WhisperKit */,
 			);
 			productName = Saathi;
 			productReference = B48AA21AD56190B4ED50372E /* Saathi.app */;
@@ -180,6 +183,7 @@
 			minimizedProjectReferenceProxies = 1;
 			packageReferences = (
 				2BCD311588779502C5D39910 /* XCLocalSwiftPackageReference "RecorderCore" */,
+				1CD340E0C1526489721193C3 /* XCRemoteSwiftPackageReference "WhisperKit" */,
 			);
 			preferredProjectObjectVersion = 77;
 			productRefGroup = 1BADDC1D73C1A20F347483E1 /* Products */;
@@ -448,6 +452,17 @@
 		};
 /* End XCLocalSwiftPackageReference section */
 
+/* Begin XCRemoteSwiftPackageReference section */
+		1CD340E0C1526489721193C3 /* XCRemoteSwiftPackageReference "WhisperKit" */ = {
+			isa = XCRemoteSwiftPackageReference;
+			repositoryURL = "https://github.com/argmaxinc/WhisperKit.git";
+			requirement = {
+				kind = upToNextMajorVersion;
+				minimumVersion = 1.1.1;
+			};
+		};
+/* End XCRemoteSwiftPackageReference section */
+
 /* Begin XCSwiftPackageProductDependency section */
 		484075E63B83A5BDB01781DE /* RecorderCore */ = {
 			isa = XCSwiftPackageProductDependency;
@@ -458,6 +473,11 @@
 			isa = XCSwiftPackageProductDependency;
 			package = 2BCD311588779502C5D39910 /* XCLocalSwiftPackageReference "RecorderCore" */;
 			productName = RecorderCore;
+		};
+		182239666BD0455C727F7ADB /* WhisperKit */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = 1CD340E0C1526489721193C3 /* XCRemoteSwiftPackageReference "WhisperKit" */;
+			productName = WhisperKit;
 		};
 /* End XCSwiftPackageProductDependency section */
 	};
