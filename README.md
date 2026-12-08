@@ -1,6 +1,6 @@
 # Saathi — your day, remembered
 
-A personal all-day voice recorder for Apple Watch, with an iPhone app that transcribes the audio, summarizes each day with Claude, and lets you search and ask about anything you heard.
+A personal all-day voice recorder for Apple Watch, with an iPhone app that transcribes the audio, summarizes each day with Claude (or an open model running on the phone), and lets you search and ask about anything you heard.
 
 - **Milestone 1: Watch recorder + battery telemetry.** How many hours a day can the Watch record, and at what battery cost per hour?
 - **Milestone 2: iPhone app.** Transcription (Hindi, English, Hinglish), daily summaries with to-dos, full-text search, and an "Ask" chat over all your days. Every answer links to the exact moment, and you can play the audio from there.
@@ -27,7 +27,7 @@ Requirements: Xcode 16 or later, an iPhone on iOS 17+ paired with an Apple Watch
 1. Open `Config/Shared.xcconfig` and set:
    - `SAATHI_BUNDLE_ID_PREFIX` to something you own, e.g. `com.yourname`.
    - `DEVELOPMENT_TEAM` to your team ID (Xcode › Settings › Accounts › your team). You can also leave it empty and pick the team in *Signing & Capabilities* for both targets.
-2. Open `Saathi.xcodeproj`. Xcode resolves the local `RecorderCore` package and fetches [WhisperKit](https://github.com/argmaxinc/WhisperKit) (MIT) from GitHub automatically.
+2. Open `Saathi.xcodeproj`. Xcode resolves the local `RecorderCore` package and fetches [WhisperKit](https://github.com/argmaxinc/WhisperKit) (MIT), [mlx-swift-lm](https://github.com/ml-explore/mlx-swift-lm) (MIT) and [swift-transformers](https://github.com/huggingface/swift-transformers) (Apache 2.0) from GitHub automatically. MLX compiles Metal shaders, so Xcode 26 needs its Metal Toolchain component: if the build says it's missing, run `xcodebuild -downloadComponent MetalToolchain` once (or install it from Xcode › Settings › Components).
 3. Enable Developer Mode on both iPhone and Watch (Settings › Privacy & Security › Developer Mode).
 4. Select the **Saathi** scheme with your iPhone as the destination and press Run. This installs the iOS app with the Watch app embedded. If the Watch app doesn't appear, open the Watch app on the iPhone and install Saathi under *Available Apps*. Alternatively, run the **SaathiWatch** scheme with the Watch as the destination.
 5. On the Watch, open Saathi and tap **Start**. Allow the microphone and notifications prompts.
@@ -36,6 +36,7 @@ Requirements: Xcode 16 or later, an iPhone on iOS 17+ paired with an Apple Watch
    - Optionally paste an **Anthropic API key**. Create one at console.anthropic.com › API keys. You can add it later in Settings (gear icon on Today).
 7. **Hindi on-device:** iOS needs the language installed for on-device recognition. Add Hindi under Settings › General › Keyboard › Keyboards (and enable Dictation). If Hindi isn't available on-device, the "Hindi + English (auto)" setting falls back to English only. You can also turn off "Keep audio on this iPhone" to let Apple's servers recognize it.
 8. **Better Hinglish without an API key:** in Settings › Transcription, pick **Whisper (on this iPhone)** and tap **Download model** (one-time, about 500–650 MB; use Wi-Fi and keep the app open until it says Ready).
+9. **Summaries and Ask without an API key:** in Settings › Summaries & Ask, pick **Qwen (on this iPhone)** and tap **Download model** (one-time, about 1.8 GB for 2B or 3.1 GB for 4B).
 
 Already configured in the project (no manual steps):
 - Watch target: Background Modes → Audio (`UIBackgroundModes = [audio]` in `Config/SaathiWatch-Info.plist`).
@@ -119,6 +120,14 @@ The app was designed after the layout of popular "AI memory" and meeting-notes a
   - Overnight, yesterday's summary is finalized.
 - Days longer than ~350k characters are summarized in parts and merged.
 
+**On-device summaries and Ask (optional, no API key)** (`Intelligence/LocalLLM.swift`)
+- Runs Alibaba's open-weight **Qwen 3.5** with [MLX Swift](https://github.com/ml-explore/mlx-swift-lm) on the iPhone's GPU. Transcripts never leave the phone.
+- Models are MLX 4-bit conversions from Hugging Face: `mlx-community/Qwen3.5-4B-4bit` (about 3.1 GB) on iPhones with 8 GB of memory or more, otherwise `mlx-community/Qwen3.5-2B-4bit` (about 1.8 GB). You can pick either in Settings. Files are fetched one by one into Application Support (excluded from backup), and an interrupted download keeps the files it already finished. A model counts as ready only after it has loaded once.
+- Summaries use the same prompt and JSON schema as Claude. Grammar-constrained decoding (MLXGuidedGeneration / XGrammar) guarantees valid JSON. The model reads ~30k characters at a time, so a full day is summarized in several parts and merged.
+- Ask uses the same four tools through the model's native tool calling. Tool results are capped at 12k characters.
+- Automatic summaries run only while charging and only after the transcription queue is idle, so Whisper and the language model are never in memory together. The model is released after summaries, when the chat is cleared, and when the app goes to the background.
+- Quality is well below Claude, especially for questions across many days.
+
 **Claude API** (`Intelligence/ClaudeClient.swift`)
 - Plain `URLSession` against the Messages API. There is no official Swift SDK.
 - Always streams. Uses server-side fallback (`fallbacks: "default"`) and explicit `effort: medium`.
@@ -129,7 +138,7 @@ The app was designed after the layout of popular "AI memory" and meeting-notes a
 
 **Privacy:**
 - Audio stays on your Watch and iPhone, unless you pick the cloud transcription engine or turn off "Keep audio on this iPhone".
-- Only transcript text goes to Claude, and only for summaries and questions.
+- Only transcript text goes to Claude, and only for summaries and questions. With the Qwen engine, nothing leaves the phone.
 - There is no backend.
 
 ### Logging

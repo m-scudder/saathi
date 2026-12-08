@@ -9,6 +9,10 @@
 /* Begin PBXBuildFile section */
 		842353BF6BAD79E153102600 /* RecorderCore in Frameworks */ = {isa = PBXBuildFile; productRef = 484075E63B83A5BDB01781DE /* RecorderCore */; };
 		08F7D62C5B5430BD2C44B404 /* WhisperKit in Frameworks */ = {isa = PBXBuildFile; productRef = 182239666BD0455C727F7ADB /* WhisperKit */; };
+		B712555E054A8EE0AF0D1A01 /* MLXLLM in Frameworks */ = {isa = PBXBuildFile; productRef = 7A30EFEB198A2D219294B23F /* MLXLLM */; };
+		966F355FB6E146C921BD9101 /* MLXLMCommon in Frameworks */ = {isa = PBXBuildFile; productRef = 28C1F60581D88BB99EC89621 /* MLXLMCommon */; };
+		A639731855577FD9B8FA8C0C /* MLXGuidedGeneration in Frameworks */ = {isa = PBXBuildFile; productRef = 3873B3058A01BE1A553A6E78 /* MLXGuidedGeneration */; };
+		8A04AA621980075509576693 /* Tokenizers in Frameworks */ = {isa = PBXBuildFile; productRef = F5A0815D4F464B618F5D3396 /* Tokenizers */; };
 		C6618EABD186D891444DE19F /* RecorderCore in Frameworks */ = {isa = PBXBuildFile; productRef = C5B0153DE97BAF02FD59005B /* RecorderCore */; };
 		2E0872DF76E200B9D86E3C2B /* SaathiWatch.app in Embed Watch Content */ = {isa = PBXBuildFile; fileRef = F4E06BDFE22D32A32441ABBE /* SaathiWatch.app */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 /* End PBXBuildFile section */
@@ -58,6 +62,10 @@
 			files = (
 				842353BF6BAD79E153102600 /* RecorderCore in Frameworks */,
 				08F7D62C5B5430BD2C44B404 /* WhisperKit in Frameworks */,
+				B712555E054A8EE0AF0D1A01 /* MLXLLM in Frameworks */,
+				966F355FB6E146C921BD9101 /* MLXLMCommon in Frameworks */,
+				A639731855577FD9B8FA8C0C /* MLXGuidedGeneration in Frameworks */,
+				8A04AA621980075509576693 /* Tokenizers in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -126,6 +134,10 @@
 			packageProductDependencies = (
 				484075E63B83A5BDB01781DE /* RecorderCore */,
 				182239666BD0455C727F7ADB /* WhisperKit */,
+				7A30EFEB198A2D219294B23F /* MLXLLM */,
+				28C1F60581D88BB99EC89621 /* MLXLMCommon */,
+				3873B3058A01BE1A553A6E78 /* MLXGuidedGeneration */,
+				F5A0815D4F464B618F5D3396 /* Tokenizers */,
 			);
 			productName = Saathi;
 			productReference = B48AA21AD56190B4ED50372E /* Saathi.app */;
@@ -184,6 +196,8 @@
 			packageReferences = (
 				2BCD311588779502C5D39910 /* XCLocalSwiftPackageReference "RecorderCore" */,
 				1CD340E0C1526489721193C3 /* XCRemoteSwiftPackageReference "WhisperKit" */,
+				2A0B31463FDD85BCAE9D2B6A /* XCRemoteSwiftPackageReference "mlx-swift-lm" */,
+				63D762474A3C44B5AC1C92CB /* XCRemoteSwiftPackageReference "swift-transformers" */,
 			);
 			preferredProjectObjectVersion = 77;
 			productRefGroup = 1BADDC1D73C1A20F347483E1 /* Products */;
@@ -461,6 +475,22 @@
 				minimumVersion = 1.1.1;
 			};
 		};
+		2A0B31463FDD85BCAE9D2B6A /* XCRemoteSwiftPackageReference "mlx-swift-lm" */ = {
+			isa = XCRemoteSwiftPackageReference;
+			repositoryURL = "https://github.com/ml-explore/mlx-swift-lm";
+			requirement = {
+				kind = upToNextMinorVersion;
+				minimumVersion = 3.33.0;
+			};
+		};
+		63D762474A3C44B5AC1C92CB /* XCRemoteSwiftPackageReference "swift-transformers" */ = {
+			isa = XCRemoteSwiftPackageReference;
+			repositoryURL = "https://github.com/huggingface/swift-transformers";
+			requirement = {
+				kind = upToNextMinorVersion;
+				minimumVersion = 1.4.0;
+			};
+		};
 /* End XCRemoteSwiftPackageReference section */
 
 /* Begin XCSwiftPackageProductDependency section */
@@ -478,6 +508,26 @@
 			isa = XCSwiftPackageProductDependency;
 			package = 1CD340E0C1526489721193C3 /* XCRemoteSwiftPackageReference "WhisperKit" */;
 			productName = WhisperKit;
+		};
+		7A30EFEB198A2D219294B23F /* MLXLLM */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = 2A0B31463FDD85BCAE9D2B6A /* XCRemoteSwiftPackageReference "mlx-swift-lm" */;
+			productName = MLXLLM;
+		};
+		28C1F60581D88BB99EC89621 /* MLXLMCommon */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = 2A0B31463FDD85BCAE9D2B6A /* XCRemoteSwiftPackageReference "mlx-swift-lm" */;
+			productName = MLXLMCommon;
+		};
+		3873B3058A01BE1A553A6E78 /* MLXGuidedGeneration */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = 2A0B31463FDD85BCAE9D2B6A /* XCRemoteSwiftPackageReference "mlx-swift-lm" */;
+			productName = MLXGuidedGeneration;
+		};
+		F5A0815D4F464B618F5D3396 /* Tokenizers */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = 63D762474A3C44B5AC1C92CB /* XCRemoteSwiftPackageReference "swift-transformers" */;
+			productName = Tokenizers;
 		};
 /* End XCSwiftPackageProductDependency section */
 	};

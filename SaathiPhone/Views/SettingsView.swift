@@ -26,21 +26,31 @@ struct SettingsView: View {
                 }
 
                 Section {
-                    keyRow(
-                        title: "Claude API key",
-                        isSet: settings.anthropicKey != nil,
-                        draft: $claudeKeyDraft,
-                        save: { settings.setKey(claudeKeyDraft, for: .anthropic); claudeKeyDraft = "" },
-                        clear: { keyToRemove = KeyRemoval(title: "Claude API key", kind: .anthropic) }
-                    )
-                    Picker("Model", selection: $settings.claudeModel) {
-                        ForEach(AppSettings.ClaudeModel.allCases) { Text($0.title).tag($0) }
+                    Picker("Engine", selection: $settings.assistantEngine) {
+                        ForEach(AppSettings.AssistantEngine.allCases) { Text($0.title).tag($0) }
+                    }
+                    if settings.assistantEngine == .claude {
+                        keyRow(
+                            title: "Claude API key",
+                            isSet: settings.anthropicKey != nil,
+                            draft: $claudeKeyDraft,
+                            save: { settings.setKey(claudeKeyDraft, for: .anthropic); claudeKeyDraft = "" },
+                            clear: { keyToRemove = KeyRemoval(title: "Claude API key", kind: .anthropic) }
+                        )
+                        Picker("Model", selection: $settings.claudeModel) {
+                            ForEach(AppSettings.ClaudeModel.allCases) { Text($0.title).tag($0) }
+                        }
+                    } else {
+                        Picker("Model", selection: $settings.localModel) {
+                            ForEach(LocalModelChoice.allCases) { Text($0.title).tag($0) }
+                        }
+                        localModelRow(repo: settings.localModel.repo)
                     }
                     Toggle("Update summaries automatically", isOn: $settings.autoSummarize)
                 } header: {
                     Text("Summaries & Ask")
                 } footer: {
-                    Text("Create a key at console.anthropic.com. Summaries send that day's transcript text (never audio) to Claude. A full day of speech costs roughly $0.30–$1.50 with Opus 5.5, less with Sonnet or Haiku. Automatic updates run at most every 90 minutes during the day and once overnight.")
+                    Text(assistantFooter(settings))
                 }
 
                 Section {
@@ -106,7 +116,7 @@ struct SettingsView: View {
 
                 Section("About") {
                     LabeledContent("Version", value: Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "—")
-                    Text("Audio stays on your devices. With the Whisper engine, or the Apple engine with \"Keep audio on this iPhone\", transcription is fully on-device. Only transcript text is sent to Claude, and only for summaries and questions.")
+                    Text("Audio stays on your devices. With the Whisper engine, or the Apple engine with \"Keep audio on this iPhone\", transcription is fully on-device. Only transcript text is sent to Claude, and only for summaries and questions. With the Qwen engine, nothing is sent at all.")
                         .font(.footnote)
                         .foregroundStyle(.secondary)
                     Button("Show Welcome Screens Again") {
@@ -154,6 +164,48 @@ struct SettingsView: View {
             "Runs OpenAI's open Whisper model on this iPhone: no API key, and audio never leaves the phone. Handles Hinglish much better than Apple's recognizer. Keep the language on \"Hindi + English (auto)\" unless you only speak one: a fixed language garbles speech in the other. The model is a one-time download (about 500–650 MB, Wi-Fi recommended). It's heavy on battery, so it's best left to transcribe overnight while charging."
         case .cloud:
             "Sends each 5-minute audio clip to the service above (OpenAI-compatible /audio/transcriptions, e.g. OpenAI whisper-1 or Groq whisper-large-v3). Audio leaves your phone. Billed by that provider."
+        }
+    }
+
+    private func assistantFooter(_ settings: AppSettings) -> String {
+        switch settings.assistantEngine {
+        case .claude:
+            "Create a key at console.anthropic.com. Summaries send that day's transcript text (never audio) to Claude. A full day of speech costs roughly $0.30–$1.50 with Opus 5.5, less with Sonnet or Haiku. Automatic updates run at most every 90 minutes during the day and once overnight."
+        case .onDevice:
+            "Runs Alibaba's open Qwen 3.5 model on this iPhone: no API key, and your transcripts never leave the phone. It's free but less accurate than Claude, especially for questions across many days. The model is a one-time download (about 1.8 GB for 2B, 3.1 GB for 4B, Wi-Fi recommended). Automatic summaries run only while charging, after transcription finishes."
+        }
+    }
+
+    @ViewBuilder
+    private func localModelRow(repo: String) -> some View {
+        let models = services.localModels
+        switch models.phase(repo) {
+        case .downloading(let fraction):
+            VStack(alignment: .leading, spacing: 6) {
+                HStack {
+                    Text("Downloading model…")
+                    Spacer()
+                    Button("Cancel") { models.cancel(repo) }
+                        .buttonStyle(.borderless)
+                }
+                ProgressView(value: fraction)
+            }
+        case .preparing:
+            HStack(spacing: 10) {
+                ProgressView()
+                Text("Checking the model. Keep the app open.")
+                    .font(.footnote)
+            }
+        case .failed(let message):
+            Button("Download model again") { models.download(repo) }
+            Text(message).font(.caption).foregroundStyle(.orange)
+        case nil:
+            if models.isReady(repo) {
+                LabeledContent("Model", value: models.sizeOnDisk(repo).map { "Ready · " + ByteCountFormatter.string(fromByteCount: $0, countStyle: .file) } ?? "Ready")
+                Button("Delete model", role: .destructive) { models.delete(repo) }
+            } else {
+                Button("Download model") { models.download(repo) }
+            }
         }
     }
 

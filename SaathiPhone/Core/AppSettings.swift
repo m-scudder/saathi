@@ -63,6 +63,19 @@ final class AppSettings {
         }
     }
 
+    /// What writes summaries and answers questions.
+    enum AssistantEngine: String, CaseIterable, Identifiable, Sendable {
+        case claude
+        case onDevice
+        var id: String { rawValue }
+        var title: String {
+            switch self {
+            case .claude: "Claude (cloud)"
+            case .onDevice: "Qwen (on this iPhone)"
+            }
+        }
+    }
+
     private let defaults = UserDefaults.standard
 
     var hasCompletedOnboarding: Bool { didSet { defaults.set(hasCompletedOnboarding, forKey: "hasCompletedOnboarding") } }
@@ -82,6 +95,8 @@ final class AppSettings {
     var cloudBaseURL: String { didSet { defaults.set(cloudBaseURL, forKey: "cloudBaseURL") } }
     var cloudModel: String { didSet { defaults.set(cloudModel, forKey: "cloudModel") } }
     var claudeModel: ClaudeModel { didSet { defaults.set(claudeModel.rawValue, forKey: "claudeModel") } }
+    var assistantEngine: AssistantEngine { didSet { defaults.set(assistantEngine.rawValue, forKey: "assistantEngine") } }
+    var localModel: LocalModelChoice { didSet { defaults.set(localModel.rawValue, forKey: "localModel") } }
     /// Refresh a day's summary automatically when enough new transcript has arrived.
     var autoSummarize: Bool { didSet { defaults.set(autoSummarize, forKey: "autoSummarize") } }
     /// Only transcribe while the phone is charging (overnight background processing).
@@ -99,6 +114,8 @@ final class AppSettings {
         cloudBaseURL = defaults.string(forKey: "cloudBaseURL") ?? "https://api.openai.com/v1"
         cloudModel = defaults.string(forKey: "cloudModel") ?? "whisper-1"
         claudeModel = defaults.string(forKey: "claudeModel").flatMap(ClaudeModel.init) ?? .opus
+        assistantEngine = defaults.string(forKey: "assistantEngine").flatMap(AssistantEngine.init) ?? .claude
+        localModel = defaults.string(forKey: "localModel").flatMap(LocalModelChoice.init) ?? .auto
         autoSummarize = defaults.object(forKey: "autoSummarize") as? Bool ?? true
         transcribeOnlyWhileCharging = defaults.bool(forKey: "transcribeOnlyWhileCharging")
     }

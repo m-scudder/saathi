@@ -3,6 +3,7 @@ import Observation
 import os
 import RecorderCore
 import SwiftData
+import UIKit
 
 /// Claude's structured summary of a day.
 struct DayDigest: Codable, Sendable, Equatable {
@@ -50,7 +51,7 @@ struct DayDigest: Codable, Sendable, Equatable {
         }
     }()
 
-    private static let schemaJSON = #"""
+    static let schemaJSON = #"""
 {
   "type": "object",
   "additionalProperties": false,
@@ -193,7 +194,7 @@ enum TranscriptFormatter {
     }
 }
 
-/// Generates and stores day digests with Claude.
+/// Generates and stores day digests with Claude or the on-device model.
 @MainActor
 @Observable
 final class DigestService {
@@ -202,10 +203,18 @@ final class DigestService {
 
     @ObservationIgnored private let container: ModelContainer
     @ObservationIgnored private let settings: AppSettings
+    @ObservationIgnored private let localModels: LocalModelStore
+    /// True while audio is being transcribed. The on-device model waits for it,
+    /// so Whisper and the language model are never in memory together.
+    @ObservationIgnored var isTranscribing: (@MainActor () -> Bool)?
+    /// Days whose automatic refresh waited for transcription or the charger.
+    @ObservationIgnored private var deferredDays: Set<String> = []
     private var context: ModelContext { container.mainContext }
 
     /// Each Claude request gets at most this much transcript; longer days are summarized in parts.
     static let maxCharsPerRequest = 350_000
+    /// The on-device model reads less at a time (speed and memory).
+    static let maxCharsPerLocalRequest = 30_000
 
     static let systemPrompt = """
     You write a daily digest for the owner of an always-on Apple Watch voice recorder. \
@@ -222,9 +231,35 @@ final class DigestService {
     rather than padding.
     """
 
-    init(container: ModelContainer, settings: AppSettings) {
+    init(container: ModelContainer, settings: AppSettings, localModels: LocalModelStore) {
         self.container = container
         self.settings = settings
+        self.localModels = localModels
+    }
+
+    /// The local model folder when the on-device engine is selected and downloaded.
+    private var localModelFolder: URL? {
+        LocalModelStore.folder(for: settings.localModel.repo)
+    }
+
+    /// Whether the selected engine can run (Claude key saved, or model downloaded).
+    var isReady: Bool {
+        switch settings.assistantEngine {
+        case .claude: settings.anthropicKey != nil
+        case .onDevice: localModels.isReady(settings.localModel.repo)
+        }
+    }
+
+    var setupMessage: String {
+        switch settings.assistantEngine {
+        case .claude: "Add your Claude API key in Settings to generate summaries."
+        case .onDevice: "Download the on-device model in Settings to generate summaries."
+        }
+    }
+
+    private var isCharging: Bool {
+        let state = UIDevice.current.batteryState
+        return state == .charging || state == .full
     }
 
     func digest(for dayKey: String) -> DayDigestRecord? {
@@ -247,7 +282,14 @@ final class DigestService {
 
     /// Called after transcription; refreshes digests that are worth refreshing.
     func autoRefresh(days: Set<String>) {
-        guard settings.autoSummarize, settings.anthropicKey != nil else { return }
+        guard settings.autoSummarize, isReady else { return }
+        if settings.assistantEngine == .onDevice {
+            // Heavy on battery and memory: only on the charger, and never alongside transcription.
+            guard isCharging, !(isTranscribing?() ?? false) else {
+                deferredDays.formUnion(days)
+                return
+            }
+        }
         let today = DayKey.string(for: Date())
         for day in days where !running.contains(day) && errors[day] == nil {
             let fresh = newLineCount(for: day)
@@ -268,11 +310,35 @@ final class DigestService {
         }
     }
 
+    /// Retries automatic refreshes that waited (called when transcription goes idle).
+    func runDeferred() {
+        let days = deferredDays
+        deferredDays = []
+        if !days.isEmpty { autoRefresh(days: days) }
+    }
+
     func generate(dayKey: String) async {
         guard !running.contains(dayKey) else { return }
-        guard let key = settings.anthropicKey else {
-            errors[dayKey] = "Add your Claude API key in Settings to generate summaries."
-            return
+        let backend: Backend
+        switch settings.assistantEngine {
+        case .claude:
+            guard let key = settings.anthropicKey else {
+                errors[dayKey] = setupMessage
+                return
+            }
+            let client = ClaudeClient(apiKey: key, model: settings.claudeModel.rawValue)
+            backend = Backend(name: client.model, maxChars: Self.maxCharsPerRequest) { prompt in
+                try await Self.structured(client: client, prompt: prompt)
+            }
+        case .onDevice:
+            guard let folder = localModelFolder else {
+                errors[dayKey] = setupMessage
+                return
+            }
+            let repo = settings.localModel.repo
+            backend = Backend(name: LocalModelChoice.displayName(repo: repo), maxChars: Self.maxCharsPerLocalRequest) { prompt in
+                try await Self.structuredLocally(folder: folder, prompt: prompt)
+            }
         }
         let segments = segments(for: dayKey)
         guard let last = segments.last else {
@@ -281,27 +347,31 @@ final class DigestService {
         }
         running.insert(dayKey)
         errors[dayKey] = nil
-        defer { running.remove(dayKey) }
+        defer {
+            running.remove(dayKey)
+            if running.isEmpty, settings.assistantEngine == .onDevice {
+                Task { await LocalLLMRuntime.shared.unloadIfIdle() }
+            }
+        }
 
-        let client = ClaudeClient(apiKey: key, model: settings.claudeModel.rawValue)
         let lines = TranscriptFormatter.lines(segments)
-        let parts = Self.split(lines, maxChars: Self.maxCharsPerRequest)
+        let parts = Self.split(lines, maxChars: backend.maxChars)
         Log.digest.info("Generating digest for \(dayKey, privacy: .public): \(segments.count) lines in \(parts.count) part(s)")
 
         do {
             var digests: [DayDigest] = []
             for (i, part) in parts.enumerated() {
                 let label = parts.count > 1 ? " (part \(i + 1) of \(parts.count))" : ""
-                digests.append(try await requestDigest(client: client, dayKey: dayKey, label: label, transcript: part.joined(separator: "\n")))
+                digests.append(try await requestDigest(backend: backend, dayKey: dayKey, label: label, transcript: part.joined(separator: "\n")))
             }
             var merged = Self.merge(digests)
             if digests.count > 1 {
-                let combined = try await requestOverview(client: client, dayKey: dayKey, partDigests: digests)
+                let combined = try await requestOverview(backend: backend, dayKey: dayKey, partDigests: digests)
                 merged.headline = combined.headline
                 merged.overview = combined.overview
             }
             if let existing = digest(for: dayKey) { context.delete(existing) }
-            context.insert(DayDigestRecord(dayKey: dayKey, digest: merged, coveredThrough: last.endedAt, segmentCount: segments.count, model: client.model))
+            context.insert(DayDigestRecord(dayKey: dayKey, digest: merged, coveredThrough: last.endedAt, segmentCount: segments.count, model: backend.name))
             try context.save()
             Log.digest.info("Digest saved for \(dayKey, privacy: .public)")
         } catch {
@@ -312,7 +382,14 @@ final class DigestService {
 
     func clearError(_ dayKey: String) { errors[dayKey] = nil }
 
-    private func requestDigest(client: ClaudeClient, dayKey: String, label: String, transcript: String) async throws -> DayDigest {
+    /// One way of turning a prompt into a digest.
+    private struct Backend {
+        var name: String
+        var maxChars: Int
+        var structured: (String) async throws -> DayDigest
+    }
+
+    private func requestDigest(backend: Backend, dayKey: String, label: String, transcript: String) async throws -> DayDigest {
         let weekday = DayKey.interval(for: dayKey).map { $0.start.formatted(.dateTime.weekday(.wide)) } ?? ""
         let prompt = """
         Transcript for \(weekday) \(dayKey)\(label):
@@ -323,10 +400,10 @@ final class DigestService {
 
         Write the digest for this transcript.
         """
-        return try await structured(client: client, prompt: prompt)
+        return try await backend.structured(prompt)
     }
 
-    private func requestOverview(client: ClaudeClient, dayKey: String, partDigests: [DayDigest]) async throws -> DayDigest {
+    private func requestOverview(backend: Backend, dayKey: String, partDigests: [DayDigest]) async throws -> DayDigest {
         let parts = partDigests.enumerated().map { "Part \($0.offset + 1): \($0.element.headline)\n\($0.element.overview)" }.joined(separator: "\n\n")
         let prompt = """
         These are digests of consecutive parts of \(dayKey). Write one headline and one overview for the \
@@ -334,12 +411,23 @@ final class DigestService {
 
         \(parts)
         """
-        return try await structured(client: client, prompt: prompt)
+        return try await backend.structured(prompt)
     }
 
-    private func structured(client: ClaudeClient, prompt: String) async throws -> DayDigest {
+    private static func structuredLocally(folder: URL, prompt: String) async throws -> DayDigest {
+        let json = try await LocalLLMRuntime.shared.generateJSON(
+            folder: folder,
+            system: systemPrompt,
+            prompt: prompt,
+            schema: DayDigest.schemaJSON,
+            maxTokens: 4096
+        )
+        return try JSONDecoder().decode(DayDigest.self, from: Data(json.utf8))
+    }
+
+    private static func structured(client: ClaudeClient, prompt: String) async throws -> DayDigest {
         let body: [String: JSONValue] = [
-            "system": .string(Self.systemPrompt),
+            "system": .string(systemPrompt),
             "messages": [["role": "user", "content": .string(prompt)]],
             "output_config": [
                 "effort": "medium",

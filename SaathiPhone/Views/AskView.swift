@@ -69,10 +69,10 @@ struct AskView: View {
             Text("Ask anything about your days")
                 .font(.title2.weight(.bold))
                 .accessibilityAddTraits(.isHeader)
-            Text("Saathi searches your transcripts and summaries, then answers with links to the exact moments. Answers are written by Claude and can be wrong, so tap a time to hear what was really said.")
+            Text("Saathi searches your transcripts and summaries, then answers with links to the exact moments. Answers are written by AI and can be wrong, so tap a time to hear what was really said.")
                 .foregroundStyle(.secondary)
-            if services.settings.anthropicKey == nil {
-                Button("Add Claude API Key to Start") { services.router.showSettings = true }
+            if !services.ask.isReady {
+                Button(services.settings.assistantEngine == .claude ? "Add Claude API Key to Start" : "Download Model to Start") { services.router.showSettings = true }
                     .buttonStyle(.borderedProminent)
                     .tint(.accentFill)
             } else {

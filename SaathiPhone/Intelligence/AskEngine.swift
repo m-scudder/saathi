@@ -4,10 +4,10 @@ import os
 import RecorderCore
 import SwiftData
 
-/// "Ask about your day": a Claude tool-use loop over the local transcript
-/// store. Claude decides what to look up (search, read a time range, read a
-/// day's digest); the tools run here on the phone against SwiftData, and only
-/// the lines Claude asks for are sent.
+/// "Ask about your day": a tool-use loop over the local transcript store.
+/// The model (Claude, or Qwen on the phone) decides what to look up (search,
+/// read a time range, read a day's digest); the tools run here on the phone
+/// against SwiftData, and with Claude only the lines it asks for are sent.
 @MainActor
 @Observable
 final class AskEngine {
@@ -29,7 +29,10 @@ final class AskEngine {
 
     @ObservationIgnored private let container: ModelContainer
     @ObservationIgnored private let settings: AppSettings
+    @ObservationIgnored private let localModels: LocalModelStore
     @ObservationIgnored private var history: [JSONValue] = []
+    /// The engine this conversation started with; switching engines starts over.
+    @ObservationIgnored private var conversationEngine: AppSettings.AssistantEngine?
     @ObservationIgnored private var task: Task<Void, Never>?
     private var context: ModelContext { container.mainContext }
 
@@ -48,9 +51,21 @@ final class AskEngine {
     plainly and suggest what the user could search for.
     """
 
-    init(container: ModelContainer, settings: AppSettings) {
+    /// The on-device model reads tool results of at most this many characters.
+    static let maxLocalToolResultChars = 12_000
+
+    init(container: ModelContainer, settings: AppSettings, localModels: LocalModelStore) {
         self.container = container
         self.settings = settings
+        self.localModels = localModels
+    }
+
+    /// Whether the selected engine can answer (Claude key saved, or model downloaded).
+    var isReady: Bool {
+        switch settings.assistantEngine {
+        case .claude: settings.anthropicKey != nil
+        case .onDevice: localModels.isReady(settings.localModel.repo)
+        }
     }
 
     func reset() {
@@ -58,6 +73,10 @@ final class AskEngine {
         items = []
         history = []
         isWorking = false
+        if conversationEngine == .onDevice {
+            Task { await LocalLLMRuntime.shared.endChat() }
+        }
+        conversationEngine = nil
     }
 
     func stop() {
@@ -67,15 +86,37 @@ final class AskEngine {
     func ask(_ question: String) {
         let question = question.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !question.isEmpty, !isWorking else { return }
+        let engine = settings.assistantEngine
+        if let conversationEngine, conversationEngine != engine {
+            reset()
+        }
+        // The current time goes in the user turn (not the system prompt) so
+        // the cached prefix stays stable across days.
+        let now = Date().formatted(.dateTime.weekday(.wide).year().month().day().hour().minute())
+        let turn = "(Now: \(now), time zone \(TimeZone.current.identifier))\n\n\(question)"
+
+        if engine == .onDevice {
+            guard let folder = LocalModelStore.folder(for: settings.localModel.repo) else {
+                items.append(Item(kind: .error, text: "Download the on-device model in Settings to ask questions."))
+                return
+            }
+            conversationEngine = .onDevice
+            items.append(Item(kind: .user, text: question))
+            isWorking = true
+            task = Task { [weak self] in
+                await self?.runLocally(folder: folder, turn: turn)
+                self?.isWorking = false
+            }
+            return
+        }
+
         guard let key = settings.anthropicKey else {
             items.append(Item(kind: .error, text: "Add your Claude API key in Settings to ask questions."))
             return
         }
+        conversationEngine = .claude
         items.append(Item(kind: .user, text: question))
-        // The current time goes in the user turn (not the system prompt) so
-        // the cached prefix stays stable across days.
-        let now = Date().formatted(.dateTime.weekday(.wide).year().month().day().hour().minute())
-        history.append(["role": "user", "content": .string("(Now: \(now), time zone \(TimeZone.current.identifier))\n\n\(question)")])
+        history.append(["role": "user", "content": .string(turn)])
 
         isWorking = true
         let client = ClaudeClient(apiKey: key, model: settings.claudeModel.rawValue)
@@ -158,6 +199,62 @@ final class AskEngine {
         items.append(Item(kind: .error, text: "Stopped after \(Self.maxIterations) lookups. Try a more specific question."))
     }
 
+    // MARK: On device
+
+    /// Index of the answer bubble receiving streamed text; nil after a lookup,
+    /// so text after a tool call starts a new bubble below the activity line.
+    @ObservationIgnored private var localAnswerIndex: Int?
+
+    private func runLocally(folder: URL, turn: String) async {
+        localAnswerIndex = nil
+        let tools = AskTools.functionDefinitionsJSON
+        do {
+            try await LocalLLMRuntime.shared.ask(
+                folder: folder,
+                instructions: Self.systemPrompt,
+                question: turn,
+                toolsJSON: tools,
+                dispatch: { [weak self] name, arguments in
+                    await self?.runToolLocally(name: name, argumentsJSON: arguments) ?? "Error: cancelled"
+                },
+                onText: { [weak self] delta in
+                    await self?.appendLocalText(delta)
+                }
+            )
+        } catch {
+            if !(error is CancellationError) && !Task.isCancelled {
+                items.append(Item(kind: .error, text: error.localizedDescription))
+            }
+        }
+        if let index = localAnswerIndex { dropEmptyAnswer(at: index) }
+        localAnswerIndex = nil
+    }
+
+    private func appendLocalText(_ delta: String) {
+        if let index = localAnswerIndex, index < items.count {
+            items[index].text += delta
+        } else {
+            guard !delta.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
+            localAnswerIndex = items.count
+            items.append(Item(kind: .assistant, text: delta))
+        }
+    }
+
+    private func runToolLocally(name: String, argumentsJSON: String) -> String {
+        if let index = localAnswerIndex { dropEmptyAnswer(at: index) }
+        localAnswerIndex = nil
+        let input = try? JSONValue.parse(argumentsJSON)
+        items.append(Item(kind: .activity, text: AskTools.activityText(name: name, input: input)))
+        guard let input else { return "Error: the tool arguments were not valid JSON. Call the tool again." }
+        do {
+            let output = try AskTools.run(name: name, input: input, context: context)
+            guard output.count > Self.maxLocalToolResultChars else { return output }
+            return String(output.prefix(Self.maxLocalToolResultChars)) + "\n[truncated: ask for a narrower time range or a more specific search]"
+        } catch {
+            return "Error: \(error.localizedDescription)"
+        }
+    }
+
     private func dropEmptyAnswer(at index: Int) {
         if index < items.count, items[index].kind == .assistant, items[index].text.isEmpty {
             items.remove(at: index)
@@ -229,6 +326,21 @@ enum AskTools {
         var message: String
         var errorDescription: String? { message }
     }
+
+    /// The same tools in the OpenAI function format chat templates expect.
+    static let functionDefinitionsJSON: Data = {
+        let functions: [JSONValue] = definitions.map { tool in
+            [
+                "type": "function",
+                "function": [
+                    "name": tool["name"] ?? .null,
+                    "description": tool["description"] ?? .null,
+                    "parameters": tool["input_schema"] ?? .null,
+                ],
+            ]
+        }
+        return (try? JSONValue.array(functions).encoded()) ?? Data("[]".utf8)
+    }()
 
     static func activityText(name: String, input: JSONValue?) -> String {
         switch name {

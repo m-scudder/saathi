@@ -22,6 +22,8 @@ final class TranscriptionQueue {
     @ObservationIgnored private var worker: Task<Void, Never>?
     /// Called with the day keys whose transcript changed after each chunk.
     @ObservationIgnored var onTranscribed: (@MainActor (Set<String>) -> Void)?
+    /// Called when the queue stops after working through chunks.
+    @ObservationIgnored var onIdle: (@MainActor () -> Void)?
 
     private var context: ModelContext { container.mainContext }
 
@@ -48,6 +50,7 @@ final class TranscriptionQueue {
         worker = Task { [weak self] in
             await self?.drain()
             self?.worker = nil
+            self?.onIdle?()
         }
     }
 

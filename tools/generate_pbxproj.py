@@ -24,11 +24,55 @@ ID = {k: oid(k) for k in [
     "phoneCoreBuildFile", "watchCoreBuildFile", "embedWatchBuildFile",
     "phoneCoreDep", "watchCoreDep", "localPkg",
     "whisperPkg", "phoneWhisperDep", "phoneWhisperBuildFile",
+    "mlxLMPkg", "transformersPkg",
     "watchDep", "watchDepProxy",
     "projectConfigList", "projectDebug", "projectRelease",
     "phoneConfigList", "phoneDebug", "phoneRelease",
     "watchConfigList", "watchDebug", "watchRelease",
 ]}
+
+# Extra remote packages linked into the iPhone app (on-device language model).
+# (id key, package name, repository URL, requirement kind, minimum version)
+REMOTE_PACKAGES = [
+    ("mlxLMPkg", "mlx-swift-lm", "https://github.com/ml-explore/mlx-swift-lm", "upToNextMinorVersion", "3.33.0"),
+    ("transformersPkg", "swift-transformers", "https://github.com/huggingface/swift-transformers", "upToNextMinorVersion", "1.4.0"),
+]
+# (product, package id key)
+PHONE_PRODUCTS = [
+    ("MLXLLM", "mlxLMPkg"),
+    ("MLXLMCommon", "mlxLMPkg"),
+    ("MLXGuidedGeneration", "mlxLMPkg"),
+    ("Tokenizers", "transformersPkg"),
+]
+for product, _ in PHONE_PRODUCTS:
+    ID[f"phoneDep.{product}"] = oid(f"phoneDep.{product}")
+    ID[f"phoneBuildFile.{product}"] = oid(f"phoneBuildFile.{product}")
+PKG_NAME = {key: name for key, name, *_ in REMOTE_PACKAGES}
+
+EXTRA_BUILD_FILES = "".join(
+    f"\t\t{ID[f'phoneBuildFile.{p}']} /* {p} in Frameworks */ = {{isa = PBXBuildFile; productRef = {ID[f'phoneDep.{p}']} /* {p} */; }};\n"
+    for p, _ in PHONE_PRODUCTS)
+EXTRA_FRAMEWORK_FILES = "".join(f"\t\t\t\t{ID[f'phoneBuildFile.{p}']} /* {p} in Frameworks */,\n" for p, _ in PHONE_PRODUCTS)
+EXTRA_PRODUCT_DEPS = "".join(f"\t\t\t\t{ID[f'phoneDep.{p}']} /* {p} */,\n" for p, _ in PHONE_PRODUCTS)
+EXTRA_PACKAGE_REFS = "".join(
+    f'\t\t\t\t{ID[key]} /* XCRemoteSwiftPackageReference "{name}" */,\n' for key, name, *_ in REMOTE_PACKAGES)
+EXTRA_REMOTE_PACKAGES = "".join(
+    f'''\t\t{ID[key]} /* XCRemoteSwiftPackageReference "{name}" */ = {{
+\t\t\tisa = XCRemoteSwiftPackageReference;
+\t\t\trepositoryURL = "{url}";
+\t\t\trequirement = {{
+\t\t\t\tkind = {kind};
+\t\t\t\tminimumVersion = {version};
+\t\t\t}};
+\t\t}};
+''' for key, name, url, kind, version in REMOTE_PACKAGES)
+EXTRA_PRODUCT_DEPENDENCIES = "".join(
+    f'''\t\t{ID[f"phoneDep.{p}"]} /* {p} */ = {{
+\t\t\tisa = XCSwiftPackageProductDependency;
+\t\t\tpackage = {ID[key]} /* XCRemoteSwiftPackageReference "{PKG_NAME[key]}" */;
+\t\t\tproductName = {p};
+\t\t}};
+''' for p, key in PHONE_PRODUCTS)
 
 def settings(d, indent=4):
     pad = "\t" * indent
@@ -145,7 +189,7 @@ text = f"""// !$*UTF8*$!
 /* Begin PBXBuildFile section */
 		{I['phoneCoreBuildFile']} /* RecorderCore in Frameworks */ = {{isa = PBXBuildFile; productRef = {I['phoneCoreDep']} /* RecorderCore */; }};
 		{I['phoneWhisperBuildFile']} /* WhisperKit in Frameworks */ = {{isa = PBXBuildFile; productRef = {I['phoneWhisperDep']} /* WhisperKit */; }};
-		{I['watchCoreBuildFile']} /* RecorderCore in Frameworks */ = {{isa = PBXBuildFile; productRef = {I['watchCoreDep']} /* RecorderCore */; }};
+{EXTRA_BUILD_FILES}		{I['watchCoreBuildFile']} /* RecorderCore in Frameworks */ = {{isa = PBXBuildFile; productRef = {I['watchCoreDep']} /* RecorderCore */; }};
 		{I['embedWatchBuildFile']} /* SaathiWatch.app in Embed Watch Content */ = {{isa = PBXBuildFile; fileRef = {I['watchProduct']} /* SaathiWatch.app */; settings = {{ATTRIBUTES = (RemoveHeadersOnCopy, ); }}; }};
 /* End PBXBuildFile section */
 
@@ -194,7 +238,7 @@ text = f"""// !$*UTF8*$!
 			files = (
 				{I['phoneCoreBuildFile']} /* RecorderCore in Frameworks */,
 				{I['phoneWhisperBuildFile']} /* WhisperKit in Frameworks */,
-			);
+{EXTRA_FRAMEWORK_FILES}			);
 			runOnlyForDeploymentPostprocessing = 0;
 		}};
 		{I['watchFrameworks']} /* Frameworks */ = {{
@@ -262,7 +306,7 @@ text = f"""// !$*UTF8*$!
 			packageProductDependencies = (
 				{I['phoneCoreDep']} /* RecorderCore */,
 				{I['phoneWhisperDep']} /* WhisperKit */,
-			);
+{EXTRA_PRODUCT_DEPS}			);
 			productName = Saathi;
 			productReference = {I['phoneProduct']} /* Saathi.app */;
 			productType = "com.apple.product-type.application";
@@ -320,7 +364,7 @@ text = f"""// !$*UTF8*$!
 			packageReferences = (
 				{I['localPkg']} /* XCLocalSwiftPackageReference "RecorderCore" */,
 				{I['whisperPkg']} /* XCRemoteSwiftPackageReference "WhisperKit" */,
-			);
+{EXTRA_PACKAGE_REFS}			);
 			preferredProjectObjectVersion = 77;
 			productRefGroup = {I['productsGroup']} /* Products */;
 			projectDirPath = "";
@@ -423,7 +467,7 @@ text = f"""// !$*UTF8*$!
 				minimumVersion = 1.1.1;
 			}};
 		}};
-/* End XCRemoteSwiftPackageReference section */
+{EXTRA_REMOTE_PACKAGES}/* End XCRemoteSwiftPackageReference section */
 
 /* Begin XCSwiftPackageProductDependency section */
 		{I['phoneCoreDep']} /* RecorderCore */ = {{
@@ -441,7 +485,7 @@ text = f"""// !$*UTF8*$!
 			package = {I['whisperPkg']} /* XCRemoteSwiftPackageReference "WhisperKit" */;
 			productName = WhisperKit;
 		}};
-/* End XCSwiftPackageProductDependency section */
+{EXTRA_PRODUCT_DEPENDENCIES}/* End XCSwiftPackageProductDependency section */
 	}};
 	rootObject = {I['project']} /* Project object */;
 }}

@@ -16,6 +16,7 @@ final class AppServices {
     let ask: AskEngine
     let player: AudioPlayer
     let whisperModels = WhisperModelStore()
+    let localModels = LocalModelStore()
     let router = Router()
 
     init() {
@@ -24,13 +25,15 @@ final class AppServices {
         self.store = store
         self.settings = settings
         transcription = TranscriptionQueue(container: store.container, settings: settings)
-        digests = DigestService(container: store.container, settings: settings)
-        ask = AskEngine(container: store.container, settings: settings)
+        digests = DigestService(container: store.container, settings: settings, localModels: localModels)
+        ask = AskEngine(container: store.container, settings: settings, localModels: localModels)
         player = AudioPlayer(container: store.container)
 
         store.onNewAudio = { [weak self] in self?.transcription.kick() }
         transcription.onTranscribed = { [weak self] days in self?.digests.autoRefresh(days: days) }
         whisperModels.onReady = { [weak self] in self?.transcription.retryFailed() }
+        digests.isTranscribing = { [weak self] in self?.transcription.isRunning ?? false }
+        transcription.onIdle = { [weak self] in self?.digests.runDeferred() }
     }
 
     /// Called from `App.init`, including background launches for transfers.
@@ -47,6 +50,10 @@ final class AppServices {
 
     func enteredBackground() {
         BackgroundProcessing.schedule()
+        // A loaded language model holds gigabytes; iOS ends background apps that keep it.
+        if digests.running.isEmpty && !ask.isWorking {
+            Task { await LocalLLMRuntime.shared.unload() }
+        }
     }
 
     // MARK: Background processing
@@ -68,10 +75,11 @@ final class AppServices {
             touched.insert(DayKey.string(for: yesterday))
         }
         for day in touched.sorted() where !Task.isCancelled {
-            if digests.newLineCount(for: day) > 0, settings.autoSummarize, settings.anthropicKey != nil {
+            if digests.newLineCount(for: day) > 0, settings.autoSummarize, digests.isReady {
                 await digests.generate(dayKey: day)
             }
         }
+        await LocalLLMRuntime.shared.unloadIfIdle()
         Log.background.info("Background processing finished (\(touched.count) days touched)")
     }
 

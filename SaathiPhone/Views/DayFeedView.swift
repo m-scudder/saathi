@@ -452,16 +452,18 @@ private struct SummaryCard: View {
                             .font(.caption.weight(.semibold))
                     }
                 }
-                Text("Written by Claude from your transcript, so details can be wrong. Tap a to-do or conversation to hear the moment.")
+                Text("Written by AI from your transcript, so details can be wrong. Tap a to-do or conversation to hear the moment.")
                     .font(.caption2)
                     .foregroundStyle(.secondary)
             } else if running {
                 Text("Reading the day's transcript…")
                     .foregroundStyle(.secondary)
-            } else if services.settings.anthropicKey == nil {
-                Text("Connect Claude to get a daily summary, to-dos and conversation cards.")
+            } else if !digests.isReady {
+                Text(services.settings.assistantEngine == .claude
+                    ? "Connect Claude to get a daily summary, to-dos and conversation cards."
+                    : "Download the on-device model to get a daily summary, to-dos and conversation cards.")
                     .foregroundStyle(.secondary)
-                Button("Add Claude API Key") { services.router.showSettings = true }
+                Button(services.settings.assistantEngine == .claude ? "Add Claude API Key" : "Download Model in Settings") { services.router.showSettings = true }
                     .buttonStyle(.borderedProminent)
                     .tint(.accentFill)
             } else if hasTranscript {
